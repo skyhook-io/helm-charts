@@ -166,9 +166,9 @@ hub:
   # without the previousKey step below makes saved integrations unreadable.
   #
   # To rotate: set the new key here, and move the old one to previousKey. The
-  # hub reads with either key and re-saves everything on the new one, at
-  # startup and then every ten minutes. Remove previousKey once the hub logs
-  # that it can be removed (about ten minutes after the rollout).
+  # hub reads with either key and re-saves everything on the new one at
+  # startup. After the rollout, restart the hub once more; when its log says
+  # the previous key can be removed, remove previousKey.
   # previousKey needs the Radar Hub release that adds key rotation.
   #
   # The hub reads both at startup, so after changing a Secret you manage,
