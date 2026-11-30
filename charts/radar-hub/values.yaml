@@ -153,6 +153,58 @@ hub:
   cookiePasswordExistingSecret: ""   # Secret with key `cookie-password`.
 
   # -------------------------------------------------------------------------
+  # Integrations (optional, OFF until a key is set)
+  # -------------------------------------------------------------------------
+  # Owners connect AWS, Google Cloud, Datadog and OpenObserve in the hub. The
+  # hub encrypts what they save with this key. With no key, integrations are
+  # off.
+  #
+  # Generate the key once and keep it:
+  #   openssl rand -hex 32
+  # The chart never generates it: Argo CD and helm template would make a new
+  # one on every sync. Don't reuse the cookie password. Changing the key
+  # without the previousKey step below makes saved integrations unreadable.
+  #
+  # To rotate: set the new key here, and move the old one to previousKey. The
+  # hub reads with either key and re-saves everything on the new one, at
+  # startup and then every ten minutes. Remove previousKey once the hub logs
+  # that it can be removed (about ten minutes after the rollout).
+  # previousKey needs the Radar Hub release that adds key rotation.
+  #
+  # The hub reads both at startup, so after changing a Secret you manage,
+  # restart the hub Deployment (radar-hub-hub for a release named radar-hub):
+  #   kubectl rollout restart deployment/radar-hub-hub -n <namespace>
+  #
+  # Set EITHER key OR existingSecret, and EITHER previousKey OR
+  # previousKeyExistingSecret.
+  integrations:
+    # 64 hex characters. Written to the chart's Secret. Prefer existingSecret
+    # for GitOps so the key is not in your values file.
+    key: ""
+    # Secret you manage, in this release's namespace, holding the key.
+    existingSecret: ""
+    # Key inside existingSecret. Empty means "key".
+    existingSecretKey: "key"
+    # The old key, only while rotating. Written to the chart's Secret.
+    previousKey: ""
+    # Secret you manage, in this release's namespace, holding the old key.
+    previousKeyExistingSecret: ""
+    # Key inside previousKeyExistingSecret. Empty means "previous-key".
+    previousKeyExistingSecretKey: "previous-key"
+
+  # OpenObserve connections. Empty values keep the hub's defaults.
+  openobserve:
+    # Let owners connect an OpenObserve at a private address or over http.
+    # Leave off unless your OpenObserve is only reachable that way.
+    allowPrivate: false
+    # Queries per second the hub sends to OpenObserve for one cluster. Hub
+    # default 20.
+    clusterQPS: null
+    # Queries per second the hub sends to OpenObserve for one organization.
+    # Hub default 60.
+    orgQPS: null
+
+  # -------------------------------------------------------------------------
   # AI agent (optional, OFF by default)
   # -------------------------------------------------------------------------
   # Each investigation turn runs as a short-lived, network-restricted k8s Job in

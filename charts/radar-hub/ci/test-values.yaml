@@ -16,6 +16,9 @@
 hub:
   publicURL: "https://radar.test.example"
   cookiePassword: "test-cookie-password-32-bytes-minimum-aaaa"
+  # Integrations on, so the install exercises HUB_INTEGRATIONS_KEY.
+  integrations:
+    key: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 auth:
   breakGlass:
