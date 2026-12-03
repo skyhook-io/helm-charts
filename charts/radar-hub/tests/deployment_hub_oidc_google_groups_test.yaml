@@ -1,0 +1,53 @@
+# auth.oidc.googleGroups -> RADAR_HUB_OIDC_GOOGLE_GROUPS. The env name is what
+# the hub reads; a rename on either side renders fine and silently turns the
+# feature off, so the exact string is pinned here.
+suite: hub deployment OIDC Google groups env
+templates:
+  - templates/deployment-hub.yaml
+  - templates/secret.yaml
+tests:
+  - it: omits the variable by default
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_GOOGLE_GROUPS
+          any: true
+
+  - it: omits the variable when set to false
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_GOOGLE_GROUPS
+          any: true
+
+  - it: emits the variable as "true" when set
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_GOOGLE_GROUPS
+            value: "true"
+
+  - it: rejects a non-boolean value
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: "yes"
+    asserts:
+      - failedTemplate: {}
