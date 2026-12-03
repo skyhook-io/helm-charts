@@ -258,6 +258,10 @@ check "googleGroups + hub 1.17.0"               render "${GG[@]}" --set image.hu
 check "googleGroups + hub 1.16.1"               refuse "${GG[@]}" --set image.hub.tag=1.16.1
 check "googleGroups + hub 1.17.0-rc.1"          refuse "${GG[@]}" --set image.hub.tag=1.17.0-rc.1
 check "googleGroups + non-semver hub tag"       render "${GG[@]}" --set image.hub.tag=main-abc123
+check "googleGroups + clusterAccess=token"      refuse "${GG[@]}" --set image.hub.tag=1.17.0 --set hub.publicURL=https://x.example --set auth.oidc.clusterAccess=token --set auth.oidc.useRefreshToken=true
+check "googleGroups + clusterAccess=idp"        render "${GG[@]}" --set image.hub.tag=1.17.0 --set auth.oidc.clusterAccess=idp
+check "googleGroups + clusterAccess=roles"      render "${GG[@]}" --set image.hub.tag=1.17.0 --set auth.oidc.clusterAccess=roles
+check "token mode without googleGroups"         render --set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set image.hub.tag=1.17.0 --set auth.oidc.clusterAccess=token --set auth.oidc.useRefreshToken=true
 
 echo "web certificate"
 has   "selfSigned renders the TLS Secret"       'name: t-radar-hub-web-tls' "${SS[@]}"

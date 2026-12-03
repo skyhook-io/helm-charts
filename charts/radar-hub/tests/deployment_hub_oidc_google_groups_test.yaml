@@ -103,3 +103,17 @@ tests:
       image.hub.tag: "1.12.1"
     asserts:
       - notFailedTemplate: {}
+
+  - it: refuses Google groups with token cluster access
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: true
+      image.hub.tag: "1.17.0"
+      auth.oidc.clusterAccess: token
+      auth.oidc.useRefreshToken: true
+      hub.publicURL: https://radar.example
+    asserts:
+      - failedTemplate:
+          errorPattern: "auth.oidc.googleGroups can't be used with auth.oidc.clusterAccess=token"
