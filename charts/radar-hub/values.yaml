@@ -613,7 +613,9 @@ auth:
     # groups you already manage in Google. Google's ID token carries no groups,
     # so the Hub asks Google for them with each person's own sign-in, at
     # sign-in and then every hour. Only groups the person is directly in are
-    # included; nested groups are not.
+    # included; nested groups are not. Groups another organization owns are
+    # included too, so bind only groups your own Google Workspace owns, never
+    # a @googlegroups.com group or another company's group.
     #
     # Before you turn it on, a Google Workspace admin must enable the Cloud
     # Identity API in the Google Cloud project that owns the OAuth client, and
