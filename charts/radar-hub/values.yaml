@@ -627,9 +627,8 @@ auth:
     # groupsClaim, the Hub ignores it and logs a warning. Not compatible with
     # clusterAccess=token. Does not change which scopes you set in `scopes`.
     #
-    # Requires a Hub image that understands RADAR_HUB_OIDC_GOOGLE_GROUPS,
-    # newer than 1.16.1. On an older Hub the variable is ignored and no group
-    # subjects reach clusters.
+    # Requires radar-hub 1.17.0 or later. The chart refuses to render it with an
+    # older image.hub.tag, which would ignore it and send no group subjects.
     googleGroups: false
     # Keep the IdP refresh token on the session and refresh the ID token before
     # it expires. IdP groups then stay current for the whole session, and a

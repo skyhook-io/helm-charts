@@ -36,6 +36,7 @@ tests:
       - values/oidc-base.yaml
     set:
       auth.oidc.googleGroups: true
+      image.hub.tag: "1.17.0"
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -49,5 +50,56 @@ tests:
       - values/oidc-base.yaml
     set:
       auth.oidc.googleGroups: "yes"
+      image.hub.tag: "1.17.0"
     asserts:
       - failedTemplate: {}
+
+  - it: refuses the default hub image until it supports Google groups
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: true
+    asserts:
+      - failedTemplate:
+          errorMessage: auth.oidc.googleGroups needs radar-hub 1.17.0 or later; image.hub.tag resolves to "1.16.1"
+
+  - it: refuses a pinned older hub image
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: true
+      image.hub.tag: "1.16.1"
+    asserts:
+      - failedTemplate:
+          errorMessage: auth.oidc.googleGroups needs radar-hub 1.17.0 or later; image.hub.tag resolves to "1.16.1"
+
+  - it: refuses a 1.17.0 pre-release that is not this chart's appVersion
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: true
+      image.hub.tag: "1.17.0-rc.1"
+    asserts:
+      - failedTemplate: {}
+
+  - it: accepts a hub tag it cannot check
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: true
+      image.hub.tag: main-abc123
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: does not check the image when Google groups are off
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.12.1"
+    asserts:
+      - notFailedTemplate: {}
