@@ -184,6 +184,57 @@
         "cookiePasswordExistingSecret": {
           "type": "string"
         },
+        "integrations": {
+          "type": "object",
+          "description": "Key the hub encrypts saved integrations with. No key means integrations are off.",
+          "properties": {
+            "key": {
+              "type": "string",
+              "description": "Integrations key, written to the chart's Secret. 64 hex characters (openssl rand -hex 32)."
+            },
+            "existingSecret": {
+              "type": "string",
+              "description": "Secret in the release namespace holding the integrations key."
+            },
+            "existingSecretKey": {
+              "type": "string",
+              "description": "Key inside existingSecret. Empty means key."
+            },
+            "previousKey": {
+              "type": "string",
+              "description": "The old integrations key while rotating, written to the chart's Secret."
+            },
+            "previousKeyExistingSecret": {
+              "type": "string",
+              "description": "Secret in the release namespace holding the old integrations key."
+            },
+            "previousKeyExistingSecretKey": {
+              "type": "string",
+              "description": "Key inside previousKeyExistingSecret. Empty means previous-key."
+            }
+          },
+          "additionalProperties": false
+        },
+        "openobserve": {
+          "type": "object",
+          "properties": {
+            "allowPrivate": {
+              "type": "boolean",
+              "description": "Let owners connect an OpenObserve at a private address or over http."
+            },
+            "clusterQPS": {
+              "type": ["integer", "null"],
+              "minimum": 1,
+              "description": "Queries per second to OpenObserve for one cluster. Empty keeps the hub default (20)."
+            },
+            "orgQPS": {
+              "type": ["integer", "null"],
+              "minimum": 1,
+              "description": "Queries per second to OpenObserve for one organization. Empty keeps the hub default (60)."
+            }
+          },
+          "additionalProperties": false
+        },
         "orgName": {
           "type": "string"
         },

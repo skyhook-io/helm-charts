@@ -252,6 +252,38 @@ check "old hub tag without enrollment"          render --set image.hub.tag=1.12.
 lacks "existingSecret writes no key"            'enrollment-key:' --set enrollment.existingSecret=ek --set image.hub.tag=1.14.0
 lacks "no enrollment by default"                'name: HUB_ENROLLMENT_'
 
+echo "integrations key"
+IK=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+IKP=fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+check "inline key"                              render --set hub.integrations.key=$IK
+check "existingSecret"                          render --set hub.integrations.existingSecret=ik
+check "key and existingSecret together"         refuse --set hub.integrations.key=$IK --set hub.integrations.existingSecret=ik
+check "previousKey"                             render --set hub.integrations.key=$IK --set hub.integrations.previousKey=$IKP
+check "previousKeyExistingSecret"               render --set hub.integrations.key=$IK --set hub.integrations.previousKeyExistingSecret=ikp
+check "previousKey and its Secret together"     refuse --set hub.integrations.key=$IK --set hub.integrations.previousKey=$IKP --set hub.integrations.previousKeyExistingSecret=ikp
+check "hub.integrations.kye (typo)"             refuse --set hub.integrations.kye=$IK
+check "integrations map absent (--reuse-values)" render --set hub.integrations=null
+has   "key lands in the chart Secret"           "integrations-key: \"$IK\"" --set hub.integrations.key=$IK
+has   "previousKey lands in the chart Secret"   "integrations-key-previous: \"$IKP\"" --set hub.integrations.key=$IK --set hub.integrations.previousKey=$IKP
+secretref "key is read from the chart Secret"   HUB_INTEGRATIONS_KEY t-radar-hub-config integrations-key --set hub.integrations.key=$IK
+secretref "existingSecret defaults to key key"  HUB_INTEGRATIONS_KEY ik key --set hub.integrations.existingSecret=ik
+secretref "existingSecretKey is honoured"       HUB_INTEGRATIONS_KEY ik integrations --set hub.integrations.existingSecret=ik --set hub.integrations.existingSecretKey=integrations
+secretref "previousKey from the chart Secret"   HUB_INTEGRATIONS_KEY_PREVIOUS t-radar-hub-config integrations-key-previous --set hub.integrations.key=$IK --set hub.integrations.previousKey=$IKP
+secretref "previous Secret defaults to previous-key" HUB_INTEGRATIONS_KEY_PREVIOUS ikp previous-key --set hub.integrations.existingSecret=ik --set hub.integrations.previousKeyExistingSecret=ikp
+secretref "previousKeyExistingSecretKey is honoured" HUB_INTEGRATIONS_KEY_PREVIOUS ikp old --set hub.integrations.existingSecret=ik --set hub.integrations.previousKeyExistingSecret=ikp --set hub.integrations.previousKeyExistingSecretKey=old
+lacks "existingSecret writes no key"            'integrations-key' --set hub.integrations.existingSecret=ik --set hub.integrations.previousKeyExistingSecret=ikp
+lacks "no integrations key by default"          'name: HUB_INTEGRATIONS_KEY'
+
+echo "OpenObserve settings"
+envis "allowPrivate is wired"                   HUB_OPENOBSERVE_ALLOW_PRIVATE true --set hub.openobserve.allowPrivate=true
+envis "clusterQPS is wired"                     HUB_OPENOBSERVE_CLUSTER_QPS 5 --set hub.openobserve.clusterQPS=5
+envis "orgQPS is wired"                         HUB_OPENOBSERVE_ORG_QPS 120 --set hub.openobserve.orgQPS=120
+has   "QPS renders as a quoted string"          'value: "120"' --set hub.openobserve.orgQPS=120
+lacks "no OpenObserve env by default"           'name: HUB_OPENOBSERVE_'
+check "allowPrivate must be a bool"             refuse --set hub.openobserve.allowPrivate=maybe
+check "clusterQPS must be above 0"              refuse --set hub.openobserve.clusterQPS=0
+check "orgQPS must be an integer"               refuse --set hub.openobserve.orgQPS=fast
+
 echo "Google Workspace groups need a hub that reads them"
 GG=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set auth.oidc.googleGroups=true)
 check "googleGroups + hub 1.17.0"               render "${GG[@]}" --set image.hub.tag=1.17.0
@@ -425,6 +457,9 @@ TOKEN=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=cid -
 note_has   "token on self-signed warns"           "WARNING: people's sign-ins reach clusters" "${TOKEN[@]}" "${SS[@]}"
 note_lacks "token without self-signed: no warning" "sign-ins reach clusters" "${TOKEN[@]}"
 note_lacks "self-signed without token: no warning" "sign-ins reach clusters" "${SS[@]}"
+note_has   "no integrations key warns"            'WARNING: integrations (AWS, Google Cloud, Datadog, OpenObserve) are off'
+note_lacks "inline key: no integrations warning"  'integrations (AWS' --set hub.integrations.key=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+note_lacks "Secret key: no integrations warning"  'integrations (AWS' --set hub.integrations.existingSecret=ik
 note_has   "https keeps the certificate step"     'The certificate is self-signed' "${LH[@]}" "${SS[@]}"
 # kubectl binds 127.0.0.1 and ::1 by default; any other IP must be named.
 note_has   "port-forward binds 0.0.0.0"           'port-forward --address 0.0.0.0 svc/t-radar-hub-web 8443:443' --set hub.publicURL=https://0.0.0.0:8443 "${SS[@]}"

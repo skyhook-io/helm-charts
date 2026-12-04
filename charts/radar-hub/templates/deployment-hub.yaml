@@ -405,6 +405,47 @@ spec:
             - name: HUB_ENROLLMENT_APPROVAL
               value: "manual"
             {{- end }}
+
+            {{- /* Integrations stay off without a key. The previous key is
+                   read only during a rotation. */}}
+            {{- $int := .Values.hub.integrations | default dict }}
+            {{- if or $int.key $int.existingSecret }}
+            - name: HUB_INTEGRATIONS_KEY
+              valueFrom:
+                secretKeyRef:
+                  {{- if $int.existingSecret }}
+                  name: {{ $int.existingSecret | quote }}
+                  key: {{ $int.existingSecretKey | default "key" | quote }}
+                  {{- else }}
+                  name: {{ include "radar-hub.secretName" . | quote }}
+                  key: integrations-key
+                  {{- end }}
+            {{- end }}
+            {{- if or $int.previousKey $int.previousKeyExistingSecret }}
+            - name: HUB_INTEGRATIONS_KEY_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  {{- if $int.previousKeyExistingSecret }}
+                  name: {{ $int.previousKeyExistingSecret | quote }}
+                  key: {{ $int.previousKeyExistingSecretKey | default "previous-key" | quote }}
+                  {{- else }}
+                  name: {{ include "radar-hub.secretName" . | quote }}
+                  key: integrations-key-previous
+                  {{- end }}
+            {{- end }}
+            {{- $oo := .Values.hub.openobserve | default dict }}
+            {{- if $oo.allowPrivate }}
+            - name: HUB_OPENOBSERVE_ALLOW_PRIVATE
+              value: "true"
+            {{- end }}
+            {{- with $oo.clusterQPS }}
+            - name: HUB_OPENOBSERVE_CLUSTER_QPS
+              value: {{ . | int | toString | quote }}
+            {{- end }}
+            {{- with $oo.orgQPS }}
+            - name: HUB_OPENOBSERVE_ORG_QPS
+              value: {{ . | int | toString | quote }}
+            {{- end }}
             {{- if include "radar-hub.webTLSIsPublic" . }}
             {{- /* The certificate that serves the hub's public address,
                    public half only, so the hub can hand it to agents that
