@@ -1,0 +1,118 @@
+# auth.oidc.googleGroups -> RADAR_HUB_OIDC_GOOGLE_GROUPS. The env name is what
+# the hub reads; a rename on either side renders fine and silently turns the
+# feature off, so the exact string is pinned here.
+suite: hub deployment OIDC Google groups env
+templates:
+  - templates/deployment-hub.yaml
+  - templates/secret.yaml
+tests:
+  - it: omits the variable by default
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_GOOGLE_GROUPS
+          any: true
+
+  - it: omits the variable when set to false
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_GOOGLE_GROUPS
+          any: true
+
+  - it: emits the variable as "true" when set
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: true
+      image.hub.tag: "1.17.0"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_GOOGLE_GROUPS
+            value: "true"
+
+  - it: rejects a non-boolean value
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: "yes"
+      image.hub.tag: "1.17.0"
+    asserts:
+      - failedTemplate: {}
+
+  - it: accepts the default hub image
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: true
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: refuses a pinned older hub image
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: true
+      image.hub.tag: "1.16.1"
+    asserts:
+      - failedTemplate:
+          errorMessage: auth.oidc.googleGroups needs radar-hub 1.17.0 or later; image.hub.tag resolves to "1.16.1"
+
+  - it: refuses a 1.17.0 pre-release that is not this chart's appVersion
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: true
+      image.hub.tag: "1.17.0-rc.1"
+    asserts:
+      - failedTemplate: {}
+
+  - it: accepts a hub tag it cannot check
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: true
+      image.hub.tag: main-abc123
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: does not check the image when Google groups are off
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.12.1"
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: refuses Google groups with token cluster access
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.googleGroups: true
+      image.hub.tag: "1.17.0"
+      auth.oidc.clusterAccess: token
+      auth.oidc.useRefreshToken: true
+      hub.publicURL: https://radar.example
+    asserts:
+      - failedTemplate:
+          errorPattern: "auth.oidc.googleGroups can't be used with auth.oidc.clusterAccess=token"
