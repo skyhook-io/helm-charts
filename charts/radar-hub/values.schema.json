@@ -589,6 +589,9 @@
             "useRefreshToken": {
               "type": "boolean"
             },
+            "googleGroups": {
+              "type": "boolean"
+            },
             "clusterAccess": {
               "type": "string",
               "enum": [
