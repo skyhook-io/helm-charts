@@ -116,6 +116,19 @@ WARNING: people's sign-ins reach clusters through a self-signed certificate.
   steps give them this certificate. For production, put a trusted certificate
   in front (Ingress or Gateway with cert-manager) and set web.tls.selfSigned=false.
 {{- end }}
+{{- $int := .Values.hub.integrations | default dict }}
+{{- if not (or $int.key $int.existingSecret) }}
+
+WARNING: integrations (AWS, Google Cloud, Datadog, OpenObserve) are off: no
+  integrations key is set. To turn them on, generate a key once with
+  `openssl rand -hex 32`, keep it, and set hub.integrations.key (or
+  hub.integrations.existingSecret). See the comments in values.yaml.
+{{- end }}
+{{- if or $int.previousKey $int.previousKeyExistingSecret }}
+
+WARNING: hub.integrations.previousKey needs Radar Hub 1.18.0 or later. An
+  older hub ignores it and can't read any credential saved with that key.
+{{- end }}
 
 NEXT STEPS
 ----------
