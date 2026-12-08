@@ -460,6 +460,9 @@ note_lacks "self-signed without token: no warning" "sign-ins reach clusters" "${
 note_has   "no integrations key warns"            'WARNING: integrations (AWS, Google Cloud, Datadog, OpenObserve) are off'
 note_lacks "inline key: no integrations warning"  'integrations (AWS' --set hub.integrations.key=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 note_lacks "Secret key: no integrations warning"  'integrations (AWS' --set hub.integrations.existingSecret=ik
+note_has   "previousKey warns about older hubs"   'WARNING: hub.integrations.previousKey needs Radar Hub 1.18.0' --set hub.integrations.key=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --set hub.integrations.previousKey=fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+note_has   "previous Secret warns about older hubs" 'WARNING: hub.integrations.previousKey needs Radar Hub 1.18.0' --set hub.integrations.existingSecret=ik --set hub.integrations.previousKeyExistingSecret=ikp
+note_lacks "no previous key: no older-hub warning" 'previousKey needs' --set hub.integrations.existingSecret=ik
 note_has   "https keeps the certificate step"     'The certificate is self-signed' "${LH[@]}" "${SS[@]}"
 # kubectl binds 127.0.0.1 and ::1 by default; any other IP must be named.
 note_has   "port-forward binds 0.0.0.0"           'port-forward --address 0.0.0.0 svc/t-radar-hub-web 8443:443' --set hub.publicURL=https://0.0.0.0:8443 "${SS[@]}"

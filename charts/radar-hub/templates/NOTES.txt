@@ -124,6 +124,11 @@ WARNING: integrations (AWS, Google Cloud, Datadog, OpenObserve) are off: no
   `openssl rand -hex 32`, keep it, and set hub.integrations.key (or
   hub.integrations.existingSecret). See the comments in values.yaml.
 {{- end }}
+{{- if or $int.previousKey $int.previousKeyExistingSecret }}
+
+WARNING: hub.integrations.previousKey needs Radar Hub 1.18.0 or later. An
+  older hub ignores it and can't read any credential saved with that key.
+{{- end }}
 
 NEXT STEPS
 ----------
