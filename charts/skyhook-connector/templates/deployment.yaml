@@ -70,6 +70,16 @@ spec:
                   name: {{ include "skyhook-agent.fullname" . }}-secret
                   {{- end }}
                   key: SKYHOOK_API_KEY
+            - name: SKYHOOK_AGENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  {{- if .Values.existingSecret }}
+                  name: {{ .Values.existingSecret }}
+                  {{- else }}
+                  name: {{ include "skyhook-agent.fullname" . }}-secret
+                  {{- end }}
+                  key: SKYHOOK_AGENT_TOKEN
+                  optional: true
             - name: POD_NAME
               valueFrom:
                 fieldRef:
