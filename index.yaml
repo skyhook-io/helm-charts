@@ -6841,6 +6841,20 @@ entries:
   skyhook-connector:
   - apiVersion: v2
     appVersion: v2.5.5
+    created: "2026-12-13T22:11:16.283414589Z"
+    description: A Helm chart for Skyhook Connector
+    digest: bf8adba48ceb5f11e995fcb305fe8bae77eb77fbfb557405da7ddca127e3da9e
+    icon: https://app.skyhook.io/_next/image?url=%2Fstatic%2Fskyhook%2Fskyhook-image-square.jpg&w=128&q=75
+    maintainers:
+    - email: nadav@skyhook.io
+      name: nadaverell
+    name: skyhook-connector
+    type: application
+    urls:
+    - https://github.com/skyhook-io/helm-charts/releases/download/skyhook-connector-1.3.26/skyhook-connector-1.3.26.tgz
+    version: 1.3.26
+  - apiVersion: v2
+    appVersion: v2.5.5
     created: "2026-06-20T21:58:25.176579354Z"
     description: A Helm chart for Skyhook Connector
     digest: 2d0521309c466b852858e663fd0390bd1ec33daf7f6df76e261a896fe6d0966f
@@ -6993,4 +7007,4 @@ entries:
     urls:
     - https://github.com/skyhook-io/helm-charts/releases/download/skyhook-connector-1.3.15/skyhook-connector-1.3.15.tgz
     version: 1.3.15
-generated: "2026-12-08T23:59:47.586898157Z"
+generated: "2026-12-13T22:11:16.283846864Z"
