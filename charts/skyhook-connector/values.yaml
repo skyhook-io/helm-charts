@@ -79,7 +79,9 @@ tolerations: [
 
 affinity: {}
 
-# Name of the secret to use for the API key. Keep empty to use the default secret name.
+# Name of an existing secret to use instead of the one this chart creates. Keep empty to use the chart's secret.
+# The secret must hold SKYHOOK_API_KEY, and SKYHOOK_AGENT_TOKEN if the agent authenticates with an agent token.
+# The chart does not restart the agent when an existing secret changes: restart the Deployment yourself.
 existingSecret: ""
 
 # Number of concurrent tasks to run.
@@ -100,3 +102,7 @@ rbac:
 
 # API key to use for the agent (to be placed in the secret). Expected to be provided during 'helm install'.
 apiKey: "placeholder"
+
+# Agent token the agent authenticates with (to be placed in the secret). Provided by the install command in the
+# Skyhook UI. When empty, the agent authenticates with the API key.
+agentToken: ""
