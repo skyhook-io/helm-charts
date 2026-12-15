@@ -5109,28 +5109,6 @@ entries:
     urls:
     - https://github.com/skyhook-io/helm-charts/releases/download/radar-0.6.6/radar-0.6.6.tgz
     version: 0.6.6
-  - apiVersion: v2
-    appVersion: 0.4.2
-    created: "2026-01-29T22:11:06.321913964Z"
-    description: Modern Kubernetes visibility — topology, traffic, and Helm management
-    digest: 50bf9c81395ef2571e66fff31fda72fb6337df122cb45ef2b772bcd119ed933e
-    home: https://github.com/skyhook-io/radar
-    keywords:
-    - kubernetes
-    - visualization
-    - monitoring
-    - kubectl
-    - dashboard
-    maintainers:
-    - email: support@skyhook.io
-      name: Skyhook Team
-    name: radar
-    sources:
-    - https://github.com/skyhook-io/radar
-    type: application
-    urls:
-    - https://github.com/skyhook-io/helm-charts/releases/download/radar-0.1.0/radar-0.1.0.tgz
-    version: 0.1.0
   radar-hub:
   - annotations:
       artifacthub.io/license: Proprietary
