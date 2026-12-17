@@ -70,6 +70,13 @@ spec:
                    via .Values.clusterDomain for custom-domain clusters. */}}
             - name: HUB_UPSTREAM
               value: "http://{{ include "radar-hub.hubName" . }}.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain | default "cluster.local" }}:{{ .Values.service.hub.port }}"
+            {{- /* Set only for a hub.publicURL with a path: nginx then serves
+                   the app, /api, /agent and /mcp under it and answers 404
+                   outside it. */}}
+            {{- with include "radar-hub.basePath" . }}
+            - name: HUB_BASE_PATH
+              value: {{ . | quote }}
+            {{- end }}
             {{- if include "radar-hub.inClusterTLS" . }}
             - name: WEB_TLS_SELF_SIGNED
               value: "true"
@@ -95,9 +102,11 @@ spec:
           # nginx serves the SPA bundle; / is the simplest healthy path.
           # The /api/* + /agent + /c/* proxies upstream to the hub, so a
           # 200 on / means nginx is up regardless of hub state.
+          {{- /* Under a hub.publicURL path the bundle is at <path>/, and
+                 nginx answers 404 outside the path. */}}
           livenessProbe:
             httpGet:
-              path: /
+              path: {{ include "radar-hub.basePath" . }}/
               port: http
             initialDelaySeconds: 5
             periodSeconds: 30
@@ -107,7 +116,7 @@ spec:
                  depend on it. */}}
           readinessProbe:
             httpGet:
-              path: /
+              path: {{ include "radar-hub.basePath" . }}/
               {{- if .Values.web.tls.selfSigned }}
               port: https
               scheme: HTTPS

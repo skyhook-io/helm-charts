@@ -710,8 +710,7 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "host",
-              "paths"
+              "host"
             ],
             "properties": {
               "host": {
@@ -720,7 +719,6 @@
               },
               "paths": {
                 "type": "array",
-                "minItems": 1,
                 "items": {
                   "type": "object",
                   "additionalProperties": false,

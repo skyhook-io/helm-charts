@@ -5,7 +5,9 @@
 Mode:           self-hosted Radar Cloud control plane
 Hub image:      {{ include "radar-hub.hubImage" . }}
 Web image:      {{ include "radar-hub.webImage" . }}
-{{- $publicURL := .Values.hub.publicURL }}
+{{- $publicURL := include "radar-hub.publicURLNormalized" . }}
+{{- /* The address a person opens: under a path the web app is at <path>/. */}}
+{{- $openURL := printf "%s%s" $publicURL (ternary "/" "" (ne (include "radar-hub.basePath" .) "")) }}
 {{- $loopback := include "radar-hub.publicURLIsLoopback" . }}
 {{- /* A localhost URL opened through port-forward, rather than through an
        Ingress, Gateway or load balancer publishing it on localhost. */}}
@@ -142,12 +144,12 @@ NEXT STEPS
    leave the command running:
 {{- $https := eq (urlParse $publicURL).scheme "https" }}
      kubectl -n {{ .Release.Namespace }} port-forward{{ with include "radar-hub.portForwardAddress" . }} --address {{ . }}{{ end }} svc/{{ include "radar-hub.webName" . }} {{ include "radar-hub.publicURLPort" . }}:{{ if $https }}{{ .Values.service.web.tlsPort | default 443 }}{{ else }}http{{ end }}
-   Then open {{ $publicURL }}.{{ if $https }} The certificate is self-signed, so the
+   Then open {{ $openURL }}.{{ if $https }} The certificate is self-signed, so the
    browser asks you to accept it once.{{ end }} Anyone you invite runs the same
    port-forward with their own kubectl access.
 {{- else -}}
 2. Once both Deployments are Ready, open:
-     {{ default "<hub.publicURL>" $publicURL }}
+     {{ default "<hub.publicURL>" $openURL }}
 {{- end }}
 
 3. Sign in with the break-glass admin (or OIDC if configured).

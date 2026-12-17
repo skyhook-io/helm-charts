@@ -123,11 +123,19 @@ postgres:
 hub:
   # Public URL the web app + agent connect to. Must include scheme + host.
   #
+  # It may end in a path, e.g. https://example.com/hub, to serve the hub under
+  # that path next to other apps on the same host. The web app, /api, /agent
+  # and /mcp then all live under the path, and the chart's Ingress or
+  # HTTPRoute routes it. A trailing slash is ignored. Each part of the path
+  # may use letters, digits, "-", "_", "." and "~". See "Serving the hub
+  # under a path" in the README for what a proxy in front must forward.
+  #
   # MUST be https://, except for the localhost port-forward case below. Any
   # other http:// URL installs cleanly and passes readiness, but nothing can
   # sign in and no cluster can connect:
-  #   - the OIDC state cookie is __Host- prefixed, so it carries Secure and is
-  #     never sent back over plain HTTP. Sign-in bounces to
+  #   - the OIDC state cookie carries Secure (its name starts with __Host-,
+  #     or with __Secure- when publicURL has a path), so it is never sent
+  #     back over plain HTTP. Sign-in bounces to
   #     /login?error=session_expired and the hub logs "state cookie missing".
   #   - in-cluster Radar refuses a ws:// tunnel to any non-loopback host.
   # Terminate TLS at your Ingress, or set web.tls.selfSigned=true for a trial
@@ -587,7 +595,7 @@ auth:
     clientID: ""
     clientSecret: ""
     clientSecretExistingSecret: ""   # Secret with key `client-secret`.
-    callbackURL: ""      # <hub.publicURL>/api/auth/oidc/callback
+    callbackURL: ""      # <hub.publicURL>/api/auth/oidc/callback, path included
     # Role given to new OIDC users on first sign-in (owner | member | viewer).
     # Roles are managed in the hub by an owner afterwards; they are not synced
     # from IdP groups.
@@ -773,7 +781,11 @@ auth:
     # MCP clients (Claude Code, Cursor) sign in with this IdP over OAuth: the
     # Hub advertises the issuer as the authorization server at
     # <hub.publicURL>/.well-known/oauth-protected-resource/mcp and accepts the
-    # IdP's access tokens on /mcp. Needs auth.oidc.issuer and hub.publicURL on
+    # IdP's access tokens on <hub.publicURL>/mcp. With a path in hub.publicURL
+    # the Hub also answers at the address RFC 9728 gives for it, which is
+    # outside that path: https://<host>/.well-known/oauth-protected-resource
+    # followed by the path, then /mcp. The chart's Ingress and HTTPRoute route
+    # it. Needs auth.oidc.issuer and hub.publicURL on
     # https (http only on localhost). The access
     # token must carry email and, for IdP groups, groupsClaim.
     #   scopes   -> what clients request. Empty = openid email profile
@@ -864,10 +876,16 @@ ingress:
   enabled: false
   className: ""            # IngressClass name, e.g. nginx
   annotations: {}          # cert-manager, nginx tuning, etc.
-  # One or more hosts, each with its paths. Host derives from hub.publicURL.
+  # One or more hosts. Host derives from hub.publicURL. A host with no paths
+  # gets one Prefix path: the path in hub.publicURL, or "/" when it has none.
+  # With auth.oidc.mcpOAuth.enabled and a path in hub.publicURL, it also gets
+  # the two Exact paths under /.well-known/oauth-protected-resource that MCP
+  # clients look up. Paths you list replace all of these and render as
+  # written; with a path in hub.publicURL, one of them must be a Prefix path
+  # that covers it.
   hosts: []
     # - host: radar.acme.example
-    #   paths:
+    #   paths:                 # optional
     #     - path: /
     #       pathType: Prefix
   # TLS blocks in the native Ingress shape. Each entry needs a secretName.
@@ -893,7 +911,11 @@ httpRoute:
   # Optional request timeout for the chart-generated default rule. Empty means
   # the Gateway's own default applies. Set "0s" to explicitly disable it.
   defaultTimeout: ""
-  # When empty, the chart emits a single "/" PathPrefix rule to the web Service.
+  # When empty, the chart emits a single PathPrefix rule to the web Service:
+  # the path in hub.publicURL, or "/" when it has none. With
+  # auth.oidc.mcpOAuth.enabled and a path in hub.publicURL, the rule also
+  # matches the two Exact paths under /.well-known/oauth-protected-resource
+  # that MCP clients look up.
   # Non-empty rules replace that default and pass through unchanged — multiple
   # path prefixes, per-route timeouts, filters, or alternate backends.
   rules: []

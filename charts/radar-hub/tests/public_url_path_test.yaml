@@ -1,0 +1,1102 @@
+# hub.publicURL with a path serves the whole hub under it; with no path the
+# render is the same as for a URL that cannot carry one. Both are asserted
+# here: the env the hub and web containers get, the web probes, the Ingress
+# and HTTPRoute paths, and every refusal with the text the operator reads.
+suite: hub.publicURL path
+templates:
+  - templates/deployment-hub.yaml
+  - templates/deployment-web.yaml
+  - templates/ingress.yaml
+  - templates/httproute.yaml
+  - templates/secret.yaml
+tests:
+  # --- hub container env
+  - it: 'no path: the hub gets publicURL as written'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_PUBLIC_URL
+            value: https://radar.test.example
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_FRONTEND_URL
+            value: https://radar.test.example
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_ALLOWED_ORIGINS
+            value: https://radar.test.example
+
+  - it: 'no path: a trailing slash is passed on as written'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_PUBLIC_URL
+            value: https://example.com/
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_FRONTEND_URL
+            value: https://example.com/
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_ALLOWED_ORIGINS
+            value: https://example.com/
+
+  - it: 'path: public and frontend URL carry it, allowed origins do not'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_PUBLIC_URL
+            value: https://example.com/hub
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_FRONTEND_URL
+            value: https://example.com/hub
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_ALLOWED_ORIGINS
+            value: https://example.com
+
+  - it: 'path: a trailing slash is dropped'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub/
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_PUBLIC_URL
+            value: https://example.com/hub
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_FRONTEND_URL
+            value: https://example.com/hub
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_ALLOWED_ORIGINS
+            value: https://example.com
+
+  - it: 'path: allowed origins keep the port'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com:8443/hub
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_PUBLIC_URL
+            value: https://example.com:8443/hub
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_ALLOWED_ORIGINS
+            value: https://example.com:8443
+
+  - it: 'nested path: every part is kept'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/tools/hub/
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_PUBLIC_URL
+            value: https://example.com/tools/hub
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_FRONTEND_URL
+            value: https://example.com/tools/hub
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_ALLOWED_ORIGINS
+            value: https://example.com
+
+  - it: 'path: HUB_SELF_URL does not carry it'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_SELF_URL
+            value: http://RELEASE-NAME-radar-hub-hub.NAMESPACE.svc.cluster.local:8080
+
+  - it: 'path: hub probes stay on /healthz'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /healthz
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /healthz
+
+  - it: 'no path: OIDC callback default'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CALLBACK_URL
+            value: https://radar.test.example/api/auth/oidc/callback
+
+  - it: 'path: OIDC callback default is under it'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CALLBACK_URL
+            value: https://example.com/hub/api/auth/oidc/callback
+
+  - it: 'path with a trailing slash: OIDC callback has no double slash'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub/
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CALLBACK_URL
+            value: https://example.com/hub/api/auth/oidc/callback
+
+  - it: 'path: an explicit OIDC callback under it is passed on'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      auth.oidc.callbackURL: https://sso.example.com/hub/api/auth/oidc/callback
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CALLBACK_URL
+            value: https://sso.example.com/hub/api/auth/oidc/callback
+
+  - it: 'no path: in-cluster agent URL'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      web.tls.inCluster: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_IN_CLUSTER_AGENT_URL
+            value: wss://RELEASE-NAME-radar-hub-web.NAMESPACE.svc.cluster.local/agent
+
+  - it: 'path: in-cluster agent URL is under it'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      web.tls.inCluster: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_IN_CLUSTER_AGENT_URL
+            value: wss://RELEASE-NAME-radar-hub-web.NAMESPACE.svc.cluster.local/hub/agent
+
+  - it: 'path: in-cluster agent URL keeps a custom port'
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      web.tls.inCluster: true
+      service.web.tlsPort: 8443
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_IN_CLUSTER_AGENT_URL
+            value: wss://RELEASE-NAME-radar-hub-web.NAMESPACE.svc.cluster.local:8443/hub/agent
+
+  # --- web container
+  - it: 'no path: the web container gets no HUB_BASE_PATH and probes /'
+    template: templates/deployment-web.yaml
+    values:
+      - values/required-base.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_BASE_PATH
+          any: true
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /
+
+  - it: 'no path with a trailing slash: still no HUB_BASE_PATH'
+    template: templates/deployment-web.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_BASE_PATH
+          any: true
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /
+
+  - it: 'path: the web container gets HUB_BASE_PATH and probes under it'
+    template: templates/deployment-web.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub/
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_BASE_PATH
+            value: /hub
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /hub/
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /hub/
+
+  - it: 'nested path: HUB_BASE_PATH and probes'
+    template: templates/deployment-web.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/tools/hub
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_BASE_PATH
+            value: /tools/hub
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /tools/hub/
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /tools/hub/
+
+  - it: 'path + selfSigned: readiness is https under the path'
+    template: templates/deployment-web.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      web.tls.selfSigned: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /hub/
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.scheme
+          value: HTTPS
+
+  # --- Ingress
+  - it: 'no path, no paths listed: one Prefix /'
+    template: templates/ingress.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com}]
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths
+          value:
+            - path: /
+              pathType: Prefix
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+
+  - it: 'no path: listed paths render as written'
+    template: templates/ingress.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com, paths: [{path: "/radar", pathType: ImplementationSpecific}]}]
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths
+          value:
+            - path: /radar
+              pathType: ImplementationSpecific
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+
+  - it: 'no path + MCP sign-in: nothing extra'
+    template: templates/ingress.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com}]
+      auth.oidc.issuer: https://idp.test.example
+      auth.oidc.clientID: cid
+      auth.oidc.clientSecret: s
+      auth.oidc.mcpOAuth.enabled: true
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths
+          value:
+            - path: /
+              pathType: Prefix
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+
+  - it: 'path, no paths listed: one Prefix at the path'
+    template: templates/ingress.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com}]
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths
+          value:
+            - path: /hub
+              pathType: Prefix
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+
+  - it: 'path with an empty paths list: same default'
+    template: templates/ingress.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com, paths: []}]
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths
+          value:
+            - path: /hub
+              pathType: Prefix
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+
+  - it: 'nested path, no paths listed'
+    template: templates/ingress.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com}]
+      hub.publicURL: https://example.com/tools/hub/
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths
+          value:
+            - path: /tools/hub
+              pathType: Prefix
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+
+  - it: 'path + MCP sign-in: the two metadata paths outside it'
+    template: templates/ingress.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com}]
+      auth.oidc.issuer: https://idp.test.example
+      auth.oidc.clientID: cid
+      auth.oidc.clientSecret: s
+      auth.oidc.mcpOAuth.enabled: true
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths
+          value:
+            - path: /hub
+              pathType: Prefix
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+            - path: /.well-known/oauth-protected-resource/hub
+              pathType: Exact
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+            - path: /.well-known/oauth-protected-resource/hub/mcp
+              pathType: Exact
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+
+  - it: 'nested path + MCP sign-in'
+    template: templates/ingress.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com}]
+      auth.oidc.issuer: https://idp.test.example
+      auth.oidc.clientID: cid
+      auth.oidc.clientSecret: s
+      auth.oidc.mcpOAuth.enabled: true
+      hub.publicURL: https://example.com/tools/hub
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths
+          value:
+            - path: /tools/hub
+              pathType: Prefix
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+            - path: /.well-known/oauth-protected-resource/tools/hub
+              pathType: Exact
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+            - path: /.well-known/oauth-protected-resource/tools/hub/mcp
+              pathType: Exact
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+
+  - it: 'path + MCP sign-in: listed paths render as written, nothing added'
+    template: templates/ingress.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com, paths: [{path: "/", pathType: Prefix}]}]
+      auth.oidc.issuer: https://idp.test.example
+      auth.oidc.clientID: cid
+      auth.oidc.clientSecret: s
+      auth.oidc.mcpOAuth.enabled: true
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths
+          value:
+            - path: /
+              pathType: Prefix
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+
+  - it: "path: a host with listed paths and a host without each get their own"
+    template: templates/ingress.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      ingress.enabled: true
+      ingress.hosts:
+        - host: a.example.com
+          paths:
+            - path: /hub/agent
+              pathType: Prefix
+        - host: b.example.com
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths[0].path
+          value: /hub/agent
+      - lengthEqual:
+          path: spec.rules[0].http.paths
+          count: 1
+      - equal:
+          path: spec.rules[1].http.paths[0].path
+          value: /hub
+      - equal:
+          path: spec.rules[1].http.paths[0].pathType
+          value: Prefix
+
+  # --- HTTPRoute
+  - it: 'no path: default rule is PathPrefix /'
+    template: templates/httproute.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs[0].name: gw
+    asserts:
+      - equal:
+          path: spec.rules[0].matches
+          value:
+            - path:
+                type: PathPrefix
+                value: /
+      - equal:
+          path: spec.rules[0].backendRefs[0].name
+          value: RELEASE-NAME-radar-hub-web
+      - lengthEqual:
+          path: spec.rules
+          count: 1
+
+  - it: 'no path + MCP sign-in: nothing extra'
+    template: templates/httproute.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs[0].name: gw
+      auth.oidc.issuer: https://idp.test.example
+      auth.oidc.clientID: cid
+      auth.oidc.clientSecret: s
+      auth.oidc.mcpOAuth.enabled: true
+    asserts:
+      - equal:
+          path: spec.rules[0].matches
+          value:
+            - path:
+                type: PathPrefix
+                value: /
+      - equal:
+          path: spec.rules[0].backendRefs[0].name
+          value: RELEASE-NAME-radar-hub-web
+      - lengthEqual:
+          path: spec.rules
+          count: 1
+
+  - it: 'path: default rule is PathPrefix at the path'
+    template: templates/httproute.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      httpRoute.enabled: true
+      httpRoute.parentRefs[0].name: gw
+    asserts:
+      - equal:
+          path: spec.rules[0].matches
+          value:
+            - path:
+                type: PathPrefix
+                value: /hub
+      - equal:
+          path: spec.rules[0].backendRefs[0].name
+          value: RELEASE-NAME-radar-hub-web
+      - lengthEqual:
+          path: spec.rules
+          count: 1
+
+  - it: 'nested path with a trailing slash'
+    template: templates/httproute.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs[0].name: gw
+      hub.publicURL: https://example.com/tools/hub/
+    asserts:
+      - equal:
+          path: spec.rules[0].matches
+          value:
+            - path:
+                type: PathPrefix
+                value: /tools/hub
+      - equal:
+          path: spec.rules[0].backendRefs[0].name
+          value: RELEASE-NAME-radar-hub-web
+      - lengthEqual:
+          path: spec.rules
+          count: 1
+
+  - it: 'path + MCP sign-in: the two metadata paths outside it'
+    template: templates/httproute.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      httpRoute.enabled: true
+      httpRoute.parentRefs[0].name: gw
+      auth.oidc.issuer: https://idp.test.example
+      auth.oidc.clientID: cid
+      auth.oidc.clientSecret: s
+      auth.oidc.mcpOAuth.enabled: true
+    asserts:
+      - equal:
+          path: spec.rules[0].matches
+          value:
+            - path:
+                type: PathPrefix
+                value: /hub
+            - path:
+                type: Exact
+                value: /.well-known/oauth-protected-resource/hub
+            - path:
+                type: Exact
+                value: /.well-known/oauth-protected-resource/hub/mcp
+      - equal:
+          path: spec.rules[0].backendRefs[0].name
+          value: RELEASE-NAME-radar-hub-web
+      - lengthEqual:
+          path: spec.rules
+          count: 1
+
+  - it: "path + MCP sign-in: custom rules replace the default as written"
+    template: templates/httproute.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      auth.oidc.mcpOAuth.enabled: true
+      httpRoute.enabled: true
+      httpRoute.parentRefs[0].name: gw
+      httpRoute.rules:
+        - matches:
+            - path:
+                type: PathPrefix
+                value: /elsewhere
+          backendRefs:
+            - name: custom
+              port: 1234
+    asserts:
+      - equal:
+          path: spec.rules
+          value:
+            - matches:
+                - path:
+                    type: PathPrefix
+                    value: /elsewhere
+              backendRefs:
+                - name: custom
+                  port: 1234
+
+  # --- refusals, and the same settings accepted with no path
+  - it: 'path + query is refused'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub?x=1
+    asserts:
+      - failedTemplate:
+          errorPattern: 'hub\.publicURL must stop after the path: remove the user name before the host and anything from "\?" or "#" on, e\.g\. https://example\.com/hub\.'
+
+  - it: 'path + fragment is refused'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: "https://example.com/hub#top"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'hub\.publicURL must stop after the path: remove the user name before the host and anything from "\?" or "#" on, e\.g\. https://example\.com/hub\.'
+
+  - it: 'path + user name is refused'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://me@example.com/hub
+    asserts:
+      - failedTemplate:
+          errorPattern: 'hub\.publicURL must stop after the path: remove the user name before the host and anything from "\?" or "#" on, e\.g\. https://example\.com/hub\.'
+
+  - it: 'path with a character outside the allowed set is refused'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: "https://example.com/hub$"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'hub\.publicURL "https://example\.com/hub\$" has a path the hub cannot be served under\. Between the slashes use only letters, digits, "-", "_", "\." and "~", with no empty part and no "\." or "\.\." part, e\.g\. https://example\.com/hub\.'
+
+  - it: 'path with a space is refused'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: "https://example.com/my hub"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'hub\.publicURL "https://example\.com/my hub" has a path the hub cannot be served under\. Between the slashes use only letters, digits, "-", "_", "\." and "~", with no empty part and no "\." or "\.\." part, e\.g\. https://example\.com/hub\.'
+
+  - it: 'path with an encoded character is refused'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: "https://example.com/h%75b"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'hub\.publicURL "https://example\.com/h%75b" has a path the hub cannot be served under\. Between the slashes use only letters, digits, "-", "_", "\." and "~", with no empty part and no "\." or "\.\." part, e\.g\. https://example\.com/hub\.'
+
+  - it: 'path with a ".." part is refused'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: "https://example.com/hub/../admin"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'hub\.publicURL "https://example\.com/hub/\.\./admin" has a path the hub cannot be served under\. Between the slashes use only letters, digits, "-", "_", "\." and "~", with no empty part and no "\." or "\.\." part, e\.g\. https://example\.com/hub\.'
+
+  - it: 'path with a "." part is refused'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: "https://example.com/./hub"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'hub\.publicURL "https://example\.com/\./hub" has a path the hub cannot be served under\. Between the slashes use only letters, digits, "-", "_", "\." and "~", with no empty part and no "\." or "\.\." part, e\.g\. https://example\.com/hub\.'
+
+  - it: 'path with an empty part is refused'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: "https://example.com/tools//hub"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'hub\.publicURL "https://example\.com/tools//hub" has a path the hub cannot be served under\. Between the slashes use only letters, digits, "-", "_", "\." and "~", with no empty part and no "\." or "\.\." part, e\.g\. https://example\.com/hub\.'
+
+  - it: 'path of every allowed character renders'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/Tools_1/hub-2.x~y
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: 'no path: a query is not judged'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/?x=1
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: 'no path: a query without the slash is not judged'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com?x=1
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: 'no path: a user name is not judged'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://me@example.com
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: 'no scheme: a path is not judged'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: example.com/hub$
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: 'path: a listed Prefix path elsewhere is refused'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com, paths: [{path: "/other", pathType: Prefix}]}]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'ingress\.hosts lists paths, and none of them routes /hub, the path in hub\.publicURL, so the hub would not be reachable\. Remove "paths" from the host to have the chart route /hub, or add a path /hub with pathType Prefix\.'
+
+  - it: 'path: a listed path that only shares the first letters is refused'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com, paths: [{path: "/hu", pathType: Prefix}]}]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'ingress\.hosts lists paths, and none of them routes /hub, the path in hub\.publicURL, so the hub would not be reachable\. Remove "paths" from the host to have the chart route /hub, or add a path /hub with pathType Prefix\.'
+
+  - it: 'path: a listed Prefix path below it is refused'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com, paths: [{path: "/hub/api", pathType: Prefix}]}]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'ingress\.hosts lists paths, and none of them routes /hub, the path in hub\.publicURL, so the hub would not be reachable\. Remove "paths" from the host to have the chart route /hub, or add a path /hub with pathType Prefix\.'
+
+  - it: 'path: a listed Exact path at it is refused'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com, paths: [{path: "/hub", pathType: Exact}]}]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'ingress\.hosts lists paths, and none of them routes /hub, the path in hub\.publicURL, so the hub would not be reachable\. Remove "paths" from the host to have the chart route /hub, or add a path /hub with pathType Prefix\.'
+
+  - it: 'path: listed Prefix / covers it'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com, paths: [{path: "/", pathType: Prefix}]}]
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: 'path: listed Prefix at it covers it'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com, paths: [{path: "/hub/", pathType: Prefix}]}]
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: 'nested path: listed Prefix at a parent covers it'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com, paths: [{path: "/tools", pathType: Prefix}]}]
+      hub.publicURL: https://example.com/tools/hub
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: 'path: an ImplementationSpecific path is not judged'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com, paths: [{path: "/other(/|$)(.*)", pathType: ImplementationSpecific}]}]
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: 'path: listed paths are not judged with the Ingress off'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      ingress.enabled: false
+      ingress.hosts: [{host: example.com, paths: [{path: "/other", pathType: Prefix}]}]
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: 'no path: any listed path renders'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com, paths: [{path: "/other", pathType: Exact}]}]
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: 'path: a callback URL outside it is refused'
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      auth.oidc.callbackURL: https://example.com/api/auth/oidc/callback
+    asserts:
+      - failedTemplate:
+          errorPattern: 'auth\.oidc\.callbackURL must be under /hub, the path in hub\.publicURL: the hub answers the sign-in callback at /hub/api/auth/oidc/callback and returns 404 outside /hub\. Leave auth\.oidc\.callbackURL empty to use https://example\.com/hub/api/auth/oidc/callback\.'
+
+  - it: 'path: a callback URL that only shares the first letters is refused'
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      auth.oidc.callbackURL: https://example.com/hubble/api/auth/oidc/callback
+    asserts:
+      - failedTemplate:
+          errorPattern: 'auth\.oidc\.callbackURL must be under /hub, the path in hub\.publicURL: the hub answers the sign-in callback at /hub/api/auth/oidc/callback and returns 404 outside /hub\. Leave auth\.oidc\.callbackURL empty to use https://example\.com/hub/api/auth/oidc/callback\.'
+
+  - it: 'path: a callback URL with no path is refused'
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      auth.oidc.callbackURL: https://example.com
+    asserts:
+      - failedTemplate:
+          errorPattern: 'auth\.oidc\.callbackURL must be under /hub, the path in hub\.publicURL: the hub answers the sign-in callback at /hub/api/auth/oidc/callback and returns 404 outside /hub\. Leave auth\.oidc\.callbackURL empty to use https://example\.com/hub/api/auth/oidc/callback\.'
+
+  - it: 'path: a callback URL under it on another host renders'
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      auth.oidc.callbackURL: https://sso.example.com/hub/api/auth/oidc/callback?x=/y
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: 'path: a callback URL from the pod environment is not judged'
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      auth.oidc.callbackURL: $(CALLBACK_URL)
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: 'path: a callback URL is not judged with OIDC off'
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.publicURL: https://example.com/hub
+      auth.oidc.callbackURL: https://example.com/api/auth/oidc/callback
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: 'no path: any callback URL renders'
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.callbackURL: https://other.example.com/cb
+    asserts:
+      - notFailedTemplate: {}
+
+  # --- the MCP audience check reads the URL without its trailing slash
+  - it: 'path: the default MCP audience equal to clusterTokenAudience needs a scope'
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.clusterAccess: token
+      auth.oidc.useRefreshToken: true
+      auth.oidc.clusterToken: access_token
+      hub.publicURL: https://example.com/hub/
+      auth.oidc.clusterTokenAudience: https://example.com/hub/mcp
+    asserts:
+      - failedTemplate:
+          errorPattern: 'auth\.oidc\.mcpOAuth\.audience is auth\.oidc\.clusterTokenAudience'
+
+  - it: 'no path: the default MCP audience equal to clusterTokenAudience needs a scope'
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.clusterAccess: token
+      auth.oidc.useRefreshToken: true
+      auth.oidc.clusterToken: access_token
+      auth.oidc.clusterTokenAudience: https://radar.test.example/mcp
+    asserts:
+      - failedTemplate:
+          errorPattern: 'auth\.oidc\.mcpOAuth\.audience is auth\.oidc\.clusterTokenAudience'
