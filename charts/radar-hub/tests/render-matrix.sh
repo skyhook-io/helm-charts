@@ -533,6 +533,36 @@ refused_with "logo + logoDark over 256 KiB refused" "$(bigvalues 131072 131075)"
 rm -rf "$scratch_logo"
 check "branding.logoo (typo) is refused"    refuse --set branding.logoo=$LOGO
 
+echo "networkPolicy"
+NP=(--set networkPolicy.enabled=true)
+if render | grep -q 'kind: NetworkPolicy'; then
+  printf '  FAIL  %-46s %s\n' "no NetworkPolicy by default" "rendered one"; fails=$((fails+1))
+else printf '  ok    %-46s absent\n' "no NetworkPolicy by default"; fi
+np_count=$(render "${NP[@]}" | grep -c '^kind: NetworkPolicy')
+if [ "$np_count" -eq 3 ]; then printf '  ok    %-46s %s\n' "on: web, hub and Postgres policies" "$np_count"
+else printf '  FAIL  %-46s %s policies\n' "on: web, hub and Postgres policies" "$np_count"; fails=$((fails+1)); fi
+has   "on, empty web.from: web admits nothing"  '^  ingress: \[\]$' "${NP[@]}"
+check "peer with a misspelled selector key"     refuse "${NP[@]}" --set-json 'networkPolicy.web.from=[{"namespaceSelector":{"matchLabel":{"a":"b"}}}]'
+check "unknown peer field"                      refuse "${NP[@]}" --set-json 'networkPolicy.hub.from=[{"podSelectr":{}}]'
+check "empty peer"                              refuse "${NP[@]}" --set-json 'networkPolicy.web.from=[{}]'
+check "networkPolicy.webb (typo)"               refuse "${NP[@]}" --set-json 'networkPolicy.webb.from=[]'
+check "enabled must be a bool"                  refuse --set-string networkPolicy.enabled=true
+# helm upgrade --reuse-values from an older chart has no networkPolicy block.
+check "no networkPolicy block (older values)"   render --set networkPolicy=null
+ING=(--set ingress.enabled=true --set 'ingress.hosts[0].host=x.example' --set 'ingress.hosts[0].paths[0].path=/' --set 'ingress.hosts[0].paths[0].pathType=Prefix')
+LISTED=(--set-json 'networkPolicy.web.from=[{"podSelector":{"matchLabels":{"app":"x"}}}]')
+check "empty web.from + ingress"                refuse "${NP[@]}" "${ING[@]}"
+check "empty web.from + httpRoute"              refuse "${NP[@]}" --set httpRoute.enabled=true --set 'httpRoute.parentRefs[0].name=gw'
+check "empty web.from + LoadBalancer"           refuse "${NP[@]}" --set service.web.type=LoadBalancer
+check "empty web.from + localCluster"           refuse "${NP[@]}" --set localCluster.id=abcdefghijk --set localCluster.token=rhc_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+check "listed web.from + ingress"               render "${NP[@]}" "${ING[@]}" "${LISTED[@]}"
+check "empty web.from, port-forward only"       render "${NP[@]}" --set hub.publicURL=https://localhost:8443 --set web.tls.selfSigned=true
+check "postgres.from + external database"       refuse "${NP[@]}" --set-json 'networkPolicy.postgres.from=[{"podSelector":{}}]' --set postgres.bundled.enabled=false --set postgres.external.existingSecret=db
+check "istioAmbient must be a bool"             refuse "${NP[@]}" --set-string networkPolicy.istioAmbient=true
+has   "istioAmbient: HBONE port 15008"          '^        - port: 15008$' "${NP[@]}" --set networkPolicy.istioAmbient=true
+has   "istioAmbient: probe address"             'cidr: 169.254.7.127/32' "${NP[@]}" --set networkPolicy.istioAmbient=true
+check "ipBlock and matchExpressions"            render "${NP[@]}" --set-json 'networkPolicy.web.from=[{"ipBlock":{"cidr":"10.0.0.0/8","except":["10.1.0.0/16"]}},{"podSelector":{"matchExpressions":[{"key":"app","operator":"In","values":["x"]}]}}]'
+
 echo
 if [ $fails -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; fi
 exit $fails
