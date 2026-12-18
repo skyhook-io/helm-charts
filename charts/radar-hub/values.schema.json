@@ -569,6 +569,18 @@
             "callbackURL": {
               "type": "string"
             },
+            "caBundle": {
+              "type": "string"
+            },
+            "caBundleExistingConfigMap": {
+              "type": "string"
+            },
+            "caBundleExistingSecret": {
+              "type": "string"
+            },
+            "caBundleExistingKey": {
+              "type": "string"
+            },
             "defaultRole": {
               "type": "string",
               "enum": [

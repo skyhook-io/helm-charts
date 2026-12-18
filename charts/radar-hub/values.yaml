@@ -588,6 +588,33 @@ auth:
     clientSecret: ""
     clientSecretExistingSecret: ""   # Secret with key `client-secret`.
     callbackURL: ""      # <hub.publicURL>/api/auth/oidc/callback
+    # CA certificates to trust for the issuer, for an OIDC provider whose
+    # certificate is signed by a private CA. The Hub adds them to the system
+    # roots, which stay trusted, and uses them for every call it makes to the
+    # issuer (discovery, keys, sign-in, refresh, MCP OAuth). Set ONE of:
+    #   caBundle                  -> the PEM inline. The chart stores it in a
+    #                                ConfigMap; it is a public certificate, not
+    #                                a secret.
+    #   caBundleExistingConfigMap -> a ConfigMap in this release's namespace
+    #   caBundleExistingSecret    -> a Secret in this release's namespace
+    # caBundleExistingKey is the key holding the PEM in that ConfigMap or
+    # Secret. Empty = ca.crt.
+    #
+    # The file must hold only certificates (BEGIN CERTIFICATE), one or more.
+    # The Hub refuses to start if it can't read it or finds anything else in
+    # it. It reads the file again when it changes, so a CA rotated in an
+    # existing ConfigMap or Secret (for example by cert-manager or
+    # trust-manager) is trusted with no restart, once the kubelet updates the
+    # mounted file (usually within two minutes). An inline change restarts it
+    # on upgrade.
+    #
+    # Requires radar-hub 1.19.0 or later. The chart refuses to render it with
+    # an older image.hub.tag, or one it can't read (a leading v, latest, a
+    # digest): an older Hub ignores it and can't reach the issuer.
+    caBundle: ""
+    caBundleExistingConfigMap: ""
+    caBundleExistingSecret: ""
+    caBundleExistingKey: ""
     # Role given to new OIDC users on first sign-in (owner | member | viewer).
     # Roles are managed in the hub by an owner afterwards; they are not synced
     # from IdP groups.
