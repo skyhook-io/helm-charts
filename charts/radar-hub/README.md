@@ -102,6 +102,43 @@ Radar agents join the hub with an enrollment key.
 - **If a key leaks**, delete or replace it in the hub (or change the value in config and restart the hub), set the new key on every cluster that uses it, and restart Radar there.
 - **Removed clusters stay out.** A cluster an owner removes does not come back by enrolling again, even with a valid key. An owner has to let it back in.
 
+## Serving the hub under a path
+
+To run the hub next to other apps on one host, put the path in `hub.publicURL`:
+
+```yaml
+hub:
+  publicURL: https://example.com/hub
+```
+
+That is the only setting. A trailing slash is ignored, and each part of the path may use letters, digits, `-`, `_`, `.` and `~`. Everything the hub serves moves under the path:
+
+| What | Address |
+|---|---|
+| Web app | `https://example.com/hub/` |
+| Agent address (`cloud.url` in Radar) | `wss://example.com/hub/agent` |
+| MCP | `https://example.com/hub/mcp` |
+| OIDC callback to register at your identity provider | `https://example.com/hub/api/auth/oidc/callback` |
+
+**With the chart's Ingress or HTTPRoute**, leave `ingress.hosts[].paths` and `httpRoute.rules` unset. The chart routes the path for you:
+
+```yaml
+ingress:
+  enabled: true
+  hosts:
+    - host: example.com
+```
+
+**With your own Ingress, route or proxy**, send traffic to the web Service and follow these rules:
+
+- Forward `/hub` and everything below it with the path unchanged. Do not strip or rewrite `/hub`: the hub expects it and answers 404 without it.
+- Allow WebSocket upgrades on `/hub/agent`. Radar agents hold that connection open.
+- With `auth.oidc.mcpOAuth.enabled`, also forward `/.well-known/oauth-protected-resource/hub` and `/.well-known/oauth-protected-resource/hub/mcp`. MCP clients that follow RFC 9728 look up the hub's sign-in details there, outside `/hub`.
+
+If you list `ingress.hosts[].paths` yourself, the chart renders them as written and adds nothing, so include a `Prefix` path for `/hub` and, for MCP sign-in, the two `Exact` paths above.
+
+Apps served from the same host share one browser origin with the hub: a page of any of them can act in the hub as the person who has it open. Serve the hub under a path only next to apps you trust.
+
 ## Self-signed certificate
 
 With `web.tls.selfSigned=true`, or whenever the web pod keeps its https listener for a Radar agent in the same cluster (`web.tls.inCluster`, a localhost `hub.publicURL`, or `localCluster`), the chart creates a Secret named `<fullname>-web-tls` (`radar-hub-web-tls` for a release named `radar-hub`; `<fullname>` is the release name if it contains `radar-hub`, else `<release>-radar-hub`, or `fullnameOverride` if set) holding a self-signed certificate for the host in `hub.publicURL`. The chart makes it once and reuses that Secret on every upgrade, so the certificate stays the same and clusters that trust it keep working. The chart marks the Secret `helm.sh/resource-policy: keep`, so `helm uninstall` leaves it in place. To replace it, delete the Secret and restart the web pods, then run `helm upgrade`:
