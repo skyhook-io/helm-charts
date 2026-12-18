@@ -1,0 +1,288 @@
+# auth.oidc.caBundle* -> a read-only mount and RADAR_HUB_OIDC_CA_FILE. The env
+# name and path are what the hub reads; a rename on either side renders fine
+# and leaves the issuer untrusted, so both are pinned here.
+suite: hub deployment OIDC CA bundle
+templates:
+  - templates/deployment-hub.yaml
+  - templates/configmap-oidc-ca.yaml
+  - templates/secret.yaml
+tests:
+  - it: mounts nothing by default
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CA_FILE
+          any: true
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/oidc-ca"]
+
+  - it: renders no ConfigMap by default
+    template: templates/configmap-oidc-ca.yaml
+    values:
+      - values/oidc-base.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: stores an inline bundle in a ConfigMap
+    template: templates/configmap-oidc-ca.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.caBundle: |
+        -----BEGIN CERTIFICATE-----
+        MIIB
+        -----END CERTIFICATE-----
+    asserts:
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-radar-hub-oidc-ca
+      - equal:
+          path: data["ca.crt"]
+          value: |
+            -----BEGIN CERTIFICATE-----
+            MIIB
+            -----END CERTIFICATE-----
+
+  - it: mounts an inline bundle and sets the variable
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.caBundle: |
+        -----BEGIN CERTIFICATE-----
+        MIIB
+        -----END CERTIFICATE-----
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CA_FILE
+            value: /etc/radar-hub/oidc-ca/ca.crt
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: oidc-ca
+            mountPath: /etc/radar-hub/oidc-ca
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: oidc-ca
+            configMap:
+              name: RELEASE-NAME-radar-hub-oidc-ca
+              items:
+                - key: ca.crt
+                  path: ca.crt
+      - exists:
+          path: spec.template.metadata.annotations["checksum/oidc-ca"]
+
+  - it: mounts an existing ConfigMap under its default key
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.caBundleExistingConfigMap: platform-ca
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CA_FILE
+            value: /etc/radar-hub/oidc-ca/ca.crt
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: oidc-ca
+            configMap:
+              name: platform-ca
+              items:
+                - key: ca.crt
+                  path: ca.crt
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/oidc-ca"]
+
+  - it: mounts an existing Secret under a chosen key
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.caBundleExistingSecret: platform-ca
+      auth.oidc.caBundleExistingKey: ca.pem
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: oidc-ca
+            secret:
+              secretName: platform-ca
+              items:
+                - key: ca.pem
+                  path: ca.crt
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: oidc-ca
+            mountPath: /etc/radar-hub/oidc-ca
+            readOnly: true
+
+  - it: refuses two sources
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.caBundleExistingConfigMap: a
+      auth.oidc.caBundleExistingSecret: b
+    asserts:
+      - failedTemplate:
+          errorMessage: "auth.oidc: set only one of caBundle, caBundleExistingConfigMap and caBundleExistingSecret"
+
+  - it: refuses a bundle without an issuer
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.issuer: ""
+      auth.oidc.caBundleExistingConfigMap: a
+    asserts:
+      - failedTemplate:
+          errorMessage: auth.oidc.caBundle is the CA for the OIDC issuer, so it needs auth.oidc.issuer. Set the issuer, or remove the CA bundle.
+
+  - it: refuses a key with no existing ConfigMap or Secret
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.caBundleExistingKey: ca.pem
+    asserts:
+      - failedTemplate:
+          errorMessage: auth.oidc.caBundleExistingKey names a key in caBundleExistingConfigMap or caBundleExistingSecret; set one of those, or remove it.
+
+  - it: refuses an inline bundle that is not PEM
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.caBundle: not a certificate
+    asserts:
+      - failedTemplate:
+          errorMessage: "auth.oidc.caBundle must be PEM: one or more certificates starting with -----BEGIN CERTIFICATE-----"
+
+  - it: refuses the chart's default hub image, which predates the CA bundle
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.caBundleExistingConfigMap: platform-ca
+    asserts:
+      - failedTemplate:
+          errorMessage: auth.oidc.caBundle needs radar-hub 1.19.0 or later; image.hub.tag resolves to "1.18.0". An older Hub ignores the CA bundle and can't reach the issuer.
+
+  - it: refuses a pinned older hub image
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.caBundleExistingSecret: platform-ca
+      image.hub.tag: "1.18.0"
+    asserts:
+      - failedTemplate:
+          errorMessage: auth.oidc.caBundle needs radar-hub 1.19.0 or later; image.hub.tag resolves to "1.18.0". An older Hub ignores the CA bundle and can't reach the issuer.
+
+  - it: refuses a hand-set pre-release of the first supported version
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.caBundleExistingSecret: platform-ca
+      image.hub.tag: "1.19.0-rc.1"
+    asserts:
+      - failedTemplate:
+          errorMessage: auth.oidc.caBundle needs radar-hub 1.19.0 or later; image.hub.tag resolves to "1.19.0-rc.1". An older Hub ignores the CA bundle and can't reach the issuer.
+
+  - it: refuses a tag it can't read, as hub.airGapped does
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.caBundleExistingSecret: platform-ca
+      image.hub.tag: latest
+    asserts:
+      - failedTemplate:
+          errorMessage: auth.oidc.caBundle needs image.hub.tag to be a plain semver version of 1.19.0 or newer, for example 1.19.0. It resolves to "latest", which this chart can't check. Tags such as a leading v, latest or a digest are refused because they can't be verified, not because they are necessarily old.
+
+  - it: accepts a supported hub image
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.caBundleExistingSecret: platform-ca
+      image.hub.tag: "1.19.0"
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: accepts a newer hub image
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.caBundleExistingConfigMap: platform-ca
+      image.hub.tag: "2.0.0"
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: leaves an older hub alone when no CA bundle is set
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.18.0"
+    asserts:
+      - notFailedTemplate: {}
+
+  # helm upgrade --reuse-values from a chart without these keys leaves them
+  # nil, not "". The Secret's own key must still be mounted.
+  - it: mounts the Secret's key when caBundle is absent (--reuse-values)
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.caBundle: null
+      auth.oidc.caBundleExistingConfigMap: null
+      auth.oidc.caBundleExistingSecret: platform-ca
+      auth.oidc.caBundleExistingKey: tls.crt
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: oidc-ca
+            secret:
+              secretName: platform-ca
+              items:
+                - key: tls.crt
+                  path: ca.crt
+
+  - it: refuses an inline bundle that also holds a private key
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.caBundle: |
+        -----BEGIN CERTIFICATE-----
+        MIIB
+        -----END CERTIFICATE-----
+        -----BEGIN PRIVATE KEY-----
+        MIIE
+        -----END PRIVATE KEY-----
+    asserts:
+      - failedTemplate:
+          errorPattern: contains a private key
