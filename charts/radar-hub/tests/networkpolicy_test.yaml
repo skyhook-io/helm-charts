@@ -1,0 +1,619 @@
+suite: networkPolicy
+templates:
+  - templates/networkpolicy.yaml
+release:
+  name: rh
+  namespace: hub
+values:
+  - values/required-base.yaml
+set:
+  auth.breakGlass.email: a@b.c
+  auth.breakGlass.password: xxxxxxxxxxxx
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders nothing when the block is missing, as after an upgrade that reuses older values
+    set:
+      networkPolicy: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: creates web, hub and Postgres policies when enabled
+    set:
+      networkPolicy.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 3
+      - isKind:
+          of: NetworkPolicy
+      - equal:
+          path: spec.policyTypes
+          value: [Ingress]
+
+  - it: lets nothing reach the web pods when web.from is empty
+    set:
+      networkPolicy.enabled: true
+    documentSelector:
+      path: metadata.name
+      value: rh-radar-hub-web
+    asserts:
+      - equal:
+          path: spec.podSelector.matchLabels
+          value:
+            app.kubernetes.io/name: radar-hub
+            app.kubernetes.io/instance: rh
+            app.kubernetes.io/component: web
+      - equal:
+          path: spec.ingress
+          value: []
+
+  - it: treats a missing web and hub block as empty lists
+    set:
+      networkPolicy:
+        enabled: true
+    documentSelector:
+      path: metadata.name
+      value: rh-radar-hub-web
+    asserts:
+      - equal:
+          path: spec.ingress
+          value: []
+
+  - it: lets the listed pods reach the web http port
+    set:
+      networkPolicy:
+        enabled: true
+        web:
+          from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: ingress-nginx
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: ingress-nginx
+    documentSelector:
+      path: metadata.name
+      value: rh-radar-hub-web
+    asserts:
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: ingress-nginx
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: ingress-nginx
+              ports:
+                - port: http
+                  protocol: TCP
+
+  - it: adds the https port when the web pod serves it
+    set:
+      networkPolicy:
+        enabled: true
+        web:
+          from:
+            - ipBlock:
+                cidr: 10.0.0.0/8
+      web.tls.inCluster: true
+    documentSelector:
+      path: metadata.name
+      value: rh-radar-hub-web
+    asserts:
+      - equal:
+          path: spec.ingress[0].ports
+          value:
+            - port: http
+              protocol: TCP
+            - port: https
+              protocol: TCP
+
+  - it: lets only the web pods reach the hub by default
+    set:
+      networkPolicy.enabled: true
+    documentSelector:
+      path: metadata.name
+      value: rh-radar-hub-hub
+    asserts:
+      - equal:
+          path: spec.podSelector.matchLabels
+          value:
+            app.kubernetes.io/name: radar-hub
+            app.kubernetes.io/instance: rh
+            app.kubernetes.io/component: hub
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: radar-hub
+                      app.kubernetes.io/instance: rh
+                      app.kubernetes.io/component: web
+              ports:
+                - port: http
+                  protocol: TCP
+
+  - it: adds hub.from as its own rule on the hub port
+    set:
+      networkPolicy:
+        enabled: true
+        hub:
+          from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: monitoring
+    documentSelector:
+      path: metadata.name
+      value: rh-radar-hub-hub
+    asserts:
+      - equal:
+          path: spec.ingress[1]
+          value:
+            from:
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: monitoring
+            ports:
+              - port: http
+                protocol: TCP
+
+  - it: does not let web.from reach the hub
+    set:
+      networkPolicy:
+        enabled: true
+        web:
+          from:
+            - ipBlock:
+                cidr: 0.0.0.0/0
+    documentSelector:
+      path: metadata.name
+      value: rh-radar-hub-hub
+    asserts:
+      - lengthEqual:
+          path: spec.ingress
+          count: 1
+      - notContains:
+          path: spec.ingress[0].from
+          content:
+            ipBlock:
+              cidr: 0.0.0.0/0
+
+  - it: lets the AI agent's Jobs reach the hub and Postgres
+    set:
+      networkPolicy.enabled: true
+      hub.agent.enabled: true
+      hub.agent.credentials.apiKey: k
+      postgres.bundled.auth.password: p
+    asserts:
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: rh-radar-hub-sandbox
+            podSelector:
+              matchLabels:
+                app: diagnose-turn
+        documentSelector:
+          path: metadata.name
+          value: rh-radar-hub-hub
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: rh-radar-hub-sandbox
+            podSelector:
+              matchLabels:
+                app: diagnose-turn
+        documentSelector:
+          path: metadata.name
+          value: rh-radar-hub-postgres
+
+  - it: follows a custom sandbox namespace
+    set:
+      networkPolicy.enabled: true
+      hub.agent.enabled: true
+      hub.agent.credentials.apiKey: k
+      hub.agent.sandbox.namespace: ai-jobs
+      postgres.bundled.auth.password: p
+    documentSelector:
+      path: metadata.name
+      value: rh-radar-hub-hub
+    asserts:
+      - equal:
+          path: spec.ingress[0].from[1].namespaceSelector.matchLabels
+          value:
+            kubernetes.io/metadata.name: ai-jobs
+
+  - it: lets only the hub pods reach the bundled Postgres
+    set:
+      networkPolicy.enabled: true
+    documentSelector:
+      path: metadata.name
+      value: rh-radar-hub-postgres
+    asserts:
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: radar-hub
+                      app.kubernetes.io/instance: rh
+                      app.kubernetes.io/component: hub
+              ports:
+                - port: postgres
+                  protocol: TCP
+
+  - it: has no Postgres policy with an external database
+    set:
+      networkPolicy.enabled: true
+      postgres.bundled.enabled: false
+      postgres.external.existingSecret: db
+    asserts:
+      - hasDocuments:
+          count: 2
+
+  - it: refuses a misspelled selector key, which Kubernetes would drop and turn into match-all
+    set:
+      networkPolicy:
+        enabled: true
+        web:
+          from:
+            - namespaceSelector:
+                matchLabel:
+                  kubernetes.io/metadata.name: ingress-nginx
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses an unknown peer field
+    set:
+      networkPolicy:
+        enabled: true
+        hub:
+          from:
+            - podSelectr:
+                matchLabels:
+                  app: prometheus
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses an empty peer
+    set:
+      networkPolicy:
+        enabled: true
+        web:
+          from:
+            - {}
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses a misspelled block name
+    set:
+      networkPolicy:
+        enabled: true
+        webb:
+          from:
+            - ipBlock:
+                cidr: 10.0.0.0/8
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses a non-boolean switch
+    set:
+      networkPolicy.enabled: "true"
+    asserts:
+      - failedTemplate: {}
+
+  - it: accepts an ipBlock peer and matchExpressions
+    set:
+      networkPolicy:
+        enabled: true
+        web:
+          from:
+            - ipBlock:
+                cidr: 10.0.0.0/8
+                except: [10.1.0.0/16]
+            - podSelector:
+                matchExpressions:
+                  - key: app.kubernetes.io/name
+                    operator: In
+                    values: [traefik]
+    documentSelector:
+      path: metadata.name
+      value: rh-radar-hub-web
+    asserts:
+      - equal:
+          path: spec.ingress[0].from[0].ipBlock.cidr
+          value: 10.0.0.0/8
+      - equal:
+          path: spec.ingress[0].from[1].podSelector.matchExpressions[0].operator
+          value: In
+
+  - it: refuses an empty web.from with an Ingress, which could never reach the web pods
+    set:
+      networkPolicy.enabled: true
+      ingress.enabled: true
+      ingress.hosts:
+        - host: radar.test.example
+          paths: [{ path: /, pathType: Prefix }]
+    asserts:
+      - failedTemplate:
+          errorPattern: "networkPolicy.web.from is empty, so the ingress controller can't reach the web pods"
+
+  - it: refuses an empty web.from with an HTTPRoute
+    set:
+      networkPolicy.enabled: true
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: gw
+    asserts:
+      - failedTemplate:
+          errorPattern: "so the Gateway can't reach the web pods"
+
+  - it: refuses an empty web.from with a LoadBalancer web Service
+    set:
+      networkPolicy.enabled: true
+      service.web.type: LoadBalancer
+    asserts:
+      - failedTemplate:
+          errorPattern: "through the LoadBalancer web Service"
+
+  - it: refuses an empty web.from with a NodePort web Service
+    set:
+      networkPolicy.enabled: true
+      service.web.type: NodePort
+    asserts:
+      - failedTemplate:
+          errorPattern: "through the NodePort web Service"
+
+  - it: refuses an empty web.from with localCluster, whose Radar could never connect
+    set:
+      networkPolicy.enabled: true
+      localCluster.id: abcdefghijk
+      localCluster.token: rhc_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - failedTemplate:
+          errorPattern: "the Radar in this cluster \\(localCluster\\) can't reach the web pods"
+
+  - it: renders an Ingress once web.from lists something
+    set:
+      networkPolicy:
+        enabled: true
+        web:
+          from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: ingress-nginx
+      ingress.enabled: true
+      ingress.hosts:
+        - host: radar.test.example
+          paths: [{ path: /, pathType: Prefix }]
+    asserts:
+      - hasDocuments:
+          count: 3
+
+  - it: keeps an empty web.from for a hub opened only with port-forward
+    set:
+      networkPolicy.enabled: true
+      hub.publicURL: https://localhost:8443
+      web.tls.selfSigned: true
+    documentSelector:
+      path: metadata.name
+      value: rh-radar-hub-web
+    asserts:
+      - equal:
+          path: spec.ingress
+          value: []
+
+  - it: adds postgres.from as its own rule on the Postgres port
+    set:
+      networkPolicy:
+        enabled: true
+        postgres:
+          from:
+            - podSelector:
+                matchLabels:
+                  app: backup
+    documentSelector:
+      path: metadata.name
+      value: rh-radar-hub-postgres
+    asserts:
+      - equal:
+          path: spec.ingress[1]
+          value:
+            from:
+              - podSelector:
+                  matchLabels:
+                    app: backup
+            ports:
+              - port: postgres
+                protocol: TCP
+
+  - it: refuses postgres.from with an external database, where it would do nothing
+    set:
+      networkPolicy:
+        enabled: true
+        postgres:
+          from:
+            - podSelector:
+                matchLabels:
+                  app: backup
+      postgres.bundled.enabled: false
+      postgres.external.existingSecret: db
+    asserts:
+      - failedTemplate:
+          errorPattern: "networkPolicy.postgres.from applies to the bundled Postgres only"
+
+  - it: refuses an unknown postgres peer field
+    set:
+      networkPolicy:
+        enabled: true
+        postgres:
+          from:
+            - podSelectr: {}
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses a non-boolean istioAmbient
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.istioAmbient: "true"
+    asserts:
+      - failedTemplate: {}
+
+  - it: under Istio ambient, adds port 15008 to every rule for the same sources
+    set:
+      networkPolicy:
+        enabled: true
+        istioAmbient: true
+        web:
+          from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: ingress-nginx
+        hub:
+          from:
+            - podSelector:
+                matchLabels:
+                  app: prometheus
+        postgres:
+          from:
+            - podSelector:
+                matchLabels:
+                  app: backup
+    asserts:
+      - equal:
+          path: spec.ingress[0].ports
+          value:
+            - port: http
+              protocol: TCP
+            - port: 15008
+              protocol: TCP
+        documentSelector:
+          path: metadata.name
+          value: rh-radar-hub-web
+      - equal:
+          path: spec.ingress[0].from[0].podSelector.matchLabels
+          value:
+            app.kubernetes.io/name: ingress-nginx
+        documentSelector:
+          path: metadata.name
+          value: rh-radar-hub-web
+      - equal:
+          path: spec.ingress[0].ports
+          value:
+            - port: http
+              protocol: TCP
+            - port: 15008
+              protocol: TCP
+        documentSelector:
+          path: metadata.name
+          value: rh-radar-hub-hub
+      - equal:
+          path: spec.ingress[1].ports
+          value:
+            - port: http
+              protocol: TCP
+            - port: 15008
+              protocol: TCP
+        documentSelector:
+          path: metadata.name
+          value: rh-radar-hub-hub
+      - equal:
+          path: spec.ingress[0].ports
+          value:
+            - port: postgres
+              protocol: TCP
+            - port: 15008
+              protocol: TCP
+        documentSelector:
+          path: metadata.name
+          value: rh-radar-hub-postgres
+      - equal:
+          path: spec.ingress[1].ports
+          value:
+            - port: postgres
+              protocol: TCP
+            - port: 15008
+              protocol: TCP
+        documentSelector:
+          path: metadata.name
+          value: rh-radar-hub-postgres
+
+  - it: under Istio ambient, lets the health-check address reach the probe ports
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.istioAmbient: true
+    asserts:
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - ipBlock:
+                    cidr: 169.254.7.127/32
+                - ipBlock:
+                    cidr: fd16:9254:7127:1337:ffff:ffff:ffff:ffff/128
+              ports:
+                - port: http
+                  protocol: TCP
+        documentSelector:
+          path: metadata.name
+          value: rh-radar-hub-web
+      - equal:
+          path: spec.ingress[1]
+          value:
+            from:
+              - ipBlock:
+                  cidr: 169.254.7.127/32
+              - ipBlock:
+                  cidr: fd16:9254:7127:1337:ffff:ffff:ffff:ffff/128
+            ports:
+              - port: http
+                protocol: TCP
+        documentSelector:
+          path: metadata.name
+          value: rh-radar-hub-hub
+      - lengthEqual:
+          path: spec.ingress
+          count: 1
+        documentSelector:
+          path: metadata.name
+          value: rh-radar-hub-postgres
+
+  - it: under Istio ambient, adds the https probe port when the web readiness probe uses it
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.istioAmbient: true
+      hub.publicURL: https://localhost:8443
+      web.tls.selfSigned: true
+    documentSelector:
+      path: metadata.name
+      value: rh-radar-hub-web
+    asserts:
+      - equal:
+          path: spec.ingress[0].ports
+          value:
+            - port: http
+              protocol: TCP
+            - port: https
+              protocol: TCP
+
+  - it: adds no Istio rules when istioAmbient is off
+    set:
+      networkPolicy.enabled: true
+    documentSelector:
+      path: metadata.name
+      value: rh-radar-hub-hub
+    asserts:
+      - lengthEqual:
+          path: spec.ingress
+          count: 1

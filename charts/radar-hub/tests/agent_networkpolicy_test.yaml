@@ -1,0 +1,78 @@
+suite: AI agent sandbox NetworkPolicy under Istio ambient
+templates:
+  - templates/agent.yaml
+release:
+  name: rh
+  namespace: hub
+values:
+  - values/required-base.yaml
+set:
+  auth.breakGlass.email: a@b.c
+  auth.breakGlass.password: xxxxxxxxxxxx
+  hub.agent.enabled: true
+  hub.agent.credentials.apiKey: k
+  postgres.bundled.auth.password: p
+tests:
+  - it: lets the sandbox reach the hub and bundled Postgres on port 15008 under Istio ambient
+    set:
+      networkPolicy.istioAmbient: true
+    documentSelector:
+      path: kind
+      value: NetworkPolicy
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            to:
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: hub
+                podSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: radar-hub
+                    app.kubernetes.io/instance: rh
+                    app.kubernetes.io/component: hub
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: hub
+                podSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: radar-hub
+                    app.kubernetes.io/instance: rh
+                    app.kubernetes.io/component: postgres
+            ports:
+              - protocol: TCP
+                port: 15008
+
+  - it: leaves out the Postgres peer with an external database
+    set:
+      networkPolicy.istioAmbient: true
+      postgres.bundled.enabled: false
+      postgres.external.existingSecret: db
+    documentSelector:
+      path: kind
+      value: NetworkPolicy
+    asserts:
+      - lengthEqual:
+          path: spec.egress[4].to
+          count: 1
+
+  - it: adds no port 15008 without istioAmbient
+    documentSelector:
+      path: kind
+      value: NetworkPolicy
+    asserts:
+      - lengthEqual:
+          path: spec.egress
+          count: 4
+
+  - it: adds no port 15008 when an upgrade reuses older values with no networkPolicy block
+    set:
+      networkPolicy: null
+    documentSelector:
+      path: kind
+      value: NetworkPolicy
+    asserts:
+      - lengthEqual:
+          path: spec.egress
+          count: 4

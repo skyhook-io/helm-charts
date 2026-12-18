@@ -1,0 +1,27 @@
+# Additional chart-testing install case with networkPolicy on. The hub must
+# still reach the bundled Postgres (wait-for-db, migrate) and pass its probes.
+
+hub:
+  publicURL: "https://radar.test.example"
+  cookiePassword: "test-cookie-password-32-bytes-minimum-aaaa"
+
+auth:
+  breakGlass:
+    email: "admin@test.example"
+    password: "test-bg-password"
+
+networkPolicy:
+  enabled: true
+  web:
+    from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: ingress-nginx
+  hub:
+    from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: monitoring

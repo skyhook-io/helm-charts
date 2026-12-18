@@ -1,0 +1,191 @@
+{{- /*
+Ingress NetworkPolicies for the web, hub and bundled Postgres pods. Opt-in.
+The paths between the chart's own pods are allowed here; anything else needs a
+networkPolicy.web.from, hub.from or postgres.from entry. The AI agent sandbox
+has its own policy in agent.yaml.
+
+A missing networkPolicy block, as after `helm upgrade --reuse-values` from an
+older chart, counts as off. A missing web, hub or postgres block counts as an
+empty list. An empty web.from lets nothing reach the web pods, which suits only
+a hub opened with kubectl port-forward, so the chart refuses it when an
+Ingress, Gateway, load balancer or local cluster needs to reach them.
+*/ -}}
+{{- $np := .Values.networkPolicy | default dict }}
+{{- if dig "enabled" false $np }}
+{{- $webFrom := dig "web" "from" list $np }}
+{{- $hubFrom := dig "hub" "from" list $np }}
+{{- $pgFrom := dig "postgres" "from" list $np }}
+{{- $ambient := dig "istioAmbient" false $np }}
+{{- $readme := "See \"Limiting who can connect\" in the chart README." }}
+{{- if not $webFrom }}
+{{- if .Values.ingress.enabled }}
+{{- fail (printf "networkPolicy.web.from is empty, so the ingress controller can't reach the web pods and the hub is offline. List the ingress controller's pods in networkPolicy.web.from. %s" $readme) }}
+{{- else if .Values.httpRoute.enabled }}
+{{- fail (printf "networkPolicy.web.from is empty, so the Gateway can't reach the web pods and the hub is offline. List the Gateway's proxy pods in networkPolicy.web.from. %s" $readme) }}
+{{- else if has .Values.service.web.type (list "LoadBalancer" "NodePort") }}
+{{- fail (printf "networkPolicy.web.from is empty, so nothing can reach the web pods through the %s web Service and the hub is offline. List the addresses its traffic comes from in networkPolicy.web.from as ipBlock entries. %s" .Values.service.web.type $readme) }}
+{{- else if .Values.localCluster.id }}
+{{- fail (printf "networkPolicy.web.from is empty, so the Radar in this cluster (localCluster) can't reach the web pods and the local cluster never connects. List its pods in networkPolicy.web.from, for example a namespaceSelector for its namespace and a podSelector with app.kubernetes.io/name: radar. %s" $readme) }}
+{{- end }}
+{{- end }}
+{{- if and $pgFrom (not .Values.postgres.bundled.enabled) }}
+{{- fail "networkPolicy.postgres.from applies to the bundled Postgres only, and postgres.bundled.enabled is off. Limit access to an external Postgres where it runs, and remove networkPolicy.postgres.from." }}
+{{- end }}
+{{- /* Istio ambient tunnels traffic between enrolled pods to port 15008
+       (HBONE) and sends kubelet health probes from 169.254.7.127 (IPv6:
+       fd16:9254:7127:1337:ffff:ffff:ffff:ffff). */}}
+{{- $probeFrom := list (dict "ipBlock" (dict "cidr" "169.254.7.127/32")) (dict "ipBlock" (dict "cidr" "fd16:9254:7127:1337:ffff:ffff:ffff:ffff/128")) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "radar-hub.webName" . }}
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "radar-hub.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: web
+  policyTypes:
+    - Ingress
+  {{- if or $webFrom $ambient }}
+  ingress:
+    {{- with $webFrom }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - port: http
+          protocol: TCP
+        {{- if include "radar-hub.inClusterTLS" $ }}
+        - port: https
+          protocol: TCP
+        {{- end }}
+        {{- if $ambient }}
+        - port: 15008
+          protocol: TCP
+        {{- end }}
+    {{- end }}
+    {{- if $ambient }}
+    - from:
+        {{- toYaml $probeFrom | nindent 8 }}
+      ports:
+        - port: http
+          protocol: TCP
+        {{- if .Values.web.tls.selfSigned }}
+        - port: https
+          protocol: TCP
+        {{- end }}
+    {{- end }}
+  {{- else }}
+  ingress: []
+  {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "radar-hub.hubName" . }}
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: hub
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "radar-hub.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: hub
+  policyTypes:
+    - Ingress
+  ingress:
+    {{- /* The web pods' nginx proxies /api, /agent, /mcp and /c/ here. The
+           AI agent's Jobs dial the hub for the MCP tunnel. */}}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "radar-hub.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: web
+        {{- if .Values.hub.agent.enabled }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ include "radar-hub.agentNamespace" . }}
+          podSelector:
+            matchLabels:
+              app: diagnose-turn
+        {{- end }}
+      ports:
+        - port: http
+          protocol: TCP
+        {{- if $ambient }}
+        - port: 15008
+          protocol: TCP
+        {{- end }}
+    {{- with $hubFrom }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - port: http
+          protocol: TCP
+        {{- if $ambient }}
+        - port: 15008
+          protocol: TCP
+        {{- end }}
+    {{- end }}
+    {{- if $ambient }}
+    - from:
+        {{- toYaml $probeFrom | nindent 8 }}
+      ports:
+        - port: http
+          protocol: TCP
+    {{- end }}
+{{- if .Values.postgres.bundled.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "radar-hub.bundledPostgresName" . }}
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "radar-hub.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    {{- /* The hub pod: the hub, its migrate and wait-for-db init containers.
+           The AI agent's Jobs keep their sessions here. Postgres's own probe
+           runs pg_isready inside the pod, so it needs no rule. */}}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "radar-hub.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: hub
+        {{- if .Values.hub.agent.enabled }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ include "radar-hub.agentNamespace" . }}
+          podSelector:
+            matchLabels:
+              app: diagnose-turn
+        {{- end }}
+      ports:
+        - port: postgres
+          protocol: TCP
+        {{- if $ambient }}
+        - port: 15008
+          protocol: TCP
+        {{- end }}
+    {{- with $pgFrom }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - port: postgres
+          protocol: TCP
+        {{- if $ambient }}
+        - port: 15008
+          protocol: TCP
+        {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}
