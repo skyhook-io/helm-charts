@@ -137,6 +137,8 @@ ingress:
 
 If you list `ingress.hosts[].paths` yourself, the chart renders them as written and adds nothing, so include a `Prefix` path for `/hub` and, for MCP sign-in, the two `Exact` paths above.
 
+Apps served from the same host share one browser origin with the hub: a page of any of them can act in the hub as the person who has it open. Serve the hub under a path only next to apps you trust.
+
 ## Self-signed certificate
 
 With `web.tls.selfSigned=true`, or whenever the web pod keeps its https listener for a Radar agent in the same cluster (`web.tls.inCluster`, a localhost `hub.publicURL`, or `localCluster`), the chart creates a Secret named `<fullname>-web-tls` (`radar-hub-web-tls` for a release named `radar-hub`; `<fullname>` is the release name if it contains `radar-hub`, else `<release>-radar-hub`, or `fullnameOverride` if set) holding a self-signed certificate for the host in `hub.publicURL`. The chart makes it once and reuses that Secret on every upgrade, so the certificate stays the same and clusters that trust it keep working. The chart marks the Secret `helm.sh/resource-policy: keep`, so `helm uninstall` leaves it in place. To replace it, delete the Secret and restart the web pods, then run `helm upgrade`:
