@@ -24,7 +24,9 @@ toYaml as plain text. The other fields are not templated.
 {{- $ir := $caj.radar }}
 {{- $chart := $ir.chart | default dict }}
 {{- /* What the chart fills in. clusterAPIJoin.radar.values is merged over it. */}}
-{{- $cloud := dict "enabled" true "hubURL" .Values.hub.publicURL "clusterName" "{{ .Cluster.metadata.name }}" "enrollment" (dict "clusterToken" (dict "enabled" true)) }}
+{{- /* No cloud.clusterName: the hub names each cluster after its Cluster
+       object, and the Radar chart refuses a name in this mode. */}}
+{{- $cloud := dict "enabled" true "hubURL" .Values.hub.publicURL "enrollment" (dict "serviceAccountToken" (dict "enabled" true)) }}
 {{- with include "radar-hub.installRadarCABundle" . }}
 {{- $_ := set $cloud "caBundle" (printf "%s\n" .) }}
 {{- end }}

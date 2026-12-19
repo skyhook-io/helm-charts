@@ -560,7 +560,8 @@ envis "the hub accepts what is installed"       HUB_CLUSTER_API_JOIN_SERVICE_ACC
 envis "one account per namespace"               HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS capi-a/radar,capi-b/radar "${IR[@]}" --set clusterAPIJoin.radar.namespaceFromCluster=true --set-json 'clusterAPIJoin.serviceAccounts=[]'
 envis "the hub is told the chart installs Radar"  HUB_CLUSTER_API_JOIN_INSTALLS_RADAR true "${IR[@]}"
 lacks "the hub is not told so when it is off"     'HUB_CLUSTER_API_JOIN_INSTALLS_RADAR' "${CAJNS[@]}"
-has   "the cluster name is left for the provider" "clusterName: '\{\{ \.Cluster\.metadata\.name \}\}'" "${IR[@]}"
+lacks "no cluster name is passed"               'clusterName' "${IR[@]}" --show-only templates/cluster-api-install-radar.yaml
+check "a cluster name in the Radar values"      refuse "${IR[@]}" --set clusterAPIJoin.radar.values.cloud.clusterName=prod-1
 has   "the hub address reaches Radar"           '^      hubURL: https://x.example$' "${IR[@]}"
 # The ServiceAccount name the hub accepts must be the one the Radar chart
 # creates. Render the Radar chart next to this one and compare.
@@ -584,8 +585,8 @@ sa_agrees "ServiceAccount: nameOverride"             my-view --set nameOverride=
 sa_agrees "ServiceAccount: serviceAccount.name"      agent --set serviceAccount.name=custom
 # The values the chart fills in must be values the Radar chart accepts. The
 # Radar chart in this repository is the last published one; until it has
-# cloud.enrollment.clusterToken there is nothing to check it against here.
-if grep -q clusterToken "$RADAR_CHART/values.yaml"; then
+# cloud.enrollment.serviceAccountToken there is nothing to check it against here.
+if grep -q serviceAccountToken "$RADAR_CHART/values.yaml"; then
   render "${IR[@]}" --show-only templates/cluster-api-install-radar.yaml | python3 -c '
 import sys, yaml
 doc = next(d for d in yaml.safe_load_all(sys.stdin) if d)
@@ -594,7 +595,7 @@ sys.stdout.write(doc["spec"]["valuesTemplate"].replace("{{ .Cluster.metadata.nam
   else printf '  FAIL  %-46s %s\n' "the Radar chart accepts the values" "$(echo "$out" | head -3)"; fails=$((fails+1)); fi
   rm -f "${TMPDIR:-/tmp}/install-radar-values.$$.yaml"
 else
-  printf '  skip  %-46s %s\n' "the Radar chart accepts the values" "charts/radar has no cloud.enrollment.clusterToken yet"
+  printf '  skip  %-46s %s\n' "the Radar chart accepts the values" "charts/radar has no cloud.enrollment.serviceAccountToken yet"
 fi
 
 echo "web certificate"

@@ -79,10 +79,9 @@ tests:
             releaseName: radar
             valuesTemplate: |
               cloud:
-                clusterName: '{{ .Cluster.metadata.name }}'
                 enabled: true
                 enrollment:
-                  clusterToken:
+                  serviceAccountToken:
                     enabled: true
                 hubURL: https://radar.test.example
 
@@ -122,7 +121,7 @@ tests:
     asserts:
       - matchRegex:
           path: spec.valuesTemplate
-          pattern: "(?m)^  caBundle: \\|\\n    -----BEGIN CERTIFICATE-----\\n    Zm9v\\n    -----END CERTIFICATE-----\\n  clusterName"
+          pattern: "(?m)^  caBundle: \\|\\n    -----BEGIN CERTIFICATE-----\\n    Zm9v\\n    -----END CERTIFICATE-----\\n  enabled"
 
   - it: passes the certificate from web.tls.certificate when the web pod serves hub.publicURL
     template: templates/cluster-api-install-radar.yaml
@@ -216,12 +215,11 @@ tests:
               userTokenServer:
                 url: https://proxy.{{ .Cluster.metadata.namespace }}.svc:443
             cloud:
-              clusterName: '{{ .Cluster.metadata.namespace }}-{{ .Cluster.metadata.name }}'
               defaultRbac:
                 create: false
               enabled: true
               enrollment:
-                clusterToken:
+                serviceAccountToken:
                   enabled: true
                   expirationSeconds: 900
               hubURL: https://radar.test.example
@@ -512,6 +510,28 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "clusterAPIJoin.radar.chart.version is empty"
+
+  - it: refuses a cluster name in the Radar values, which Radar refuses in this mode
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.radar.values.cloud.clusterName: prod-1
+    asserts:
+      - failedTemplate:
+          errorPattern: "sets cloud.clusterName, which Radar refuses"
+
+  - it: refuses a cluster name prefix in the Radar values
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.radar.values.cloud.clusterNamePrefix: fleet-
+    asserts:
+      - failedTemplate:
+          errorPattern: "sets cloud.clusterNamePrefix"
 
   - it: passes a version range to the add-on provider as written
     template: templates/cluster-api-install-radar.yaml

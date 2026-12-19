@@ -5,11 +5,10 @@ clusterAPIJoin:
       networkPolicy:
         enabled: true
       cloud:
-        clusterName: "{{ .Cluster.metadata.namespace }}-{{ .Cluster.metadata.name }}"
         defaultRbac:
           create: false
         enrollment:
-          clusterToken:
+          serviceAccountToken:
             expirationSeconds: 900
       auth:
         userTokenServer:

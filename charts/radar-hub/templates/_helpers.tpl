@@ -578,6 +578,12 @@ Called from radar-hub.clusterAPIJoinValidate.
 {{- if not ($chart.version | default "" | toString) -}}
 {{- fail (printf "%s.chart.version is empty - set the Radar chart version to install on the clusters, e.g. --set-string %s.chart.version=1.24.2, or remove the setting to use the default. Radar 1.24.2 or later joins this way" $prefix $prefix) -}}
 {{- end -}}
+{{- $radarCloud := (($ir.values | default dict).cloud | default dict) -}}
+{{- range $key := list "clusterName" "clusterNamePrefix" "clusterNameSuffix" -}}
+{{- if hasKey $radarCloud $key -}}
+{{- fail (printf "%s.values sets cloud.%s, which Radar refuses when it joins with its ServiceAccount token: the hub names each cluster after its Cluster object. Remove cloud.%s from %s.values" $prefix $key $key $prefix) -}}
+{{- end -}}
+{{- end -}}
 {{- $saName := include "radar-hub.installRadarServiceAccountName" . -}}
 {{- if contains "{{" $saName -}}
 {{- fail (printf "%s.values sets Radar's ServiceAccount name to %q, which the add-on provider fills in per cluster. The hub accepts exact ServiceAccount names only - use a fixed fullnameOverride, nameOverride and serviceAccount.name" $prefix $saName) -}}

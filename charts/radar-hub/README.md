@@ -255,7 +255,7 @@ clusterAPIJoin:
 What happens: the chart creates one `HelmChartProxy` object in each watched
 namespace. The provider installs the Radar chart from
 `oci://ghcr.io/skyhook-io/charts` on each cluster there, as release `radar`
-in namespace `radar`, with the hub's address, the cluster's name and the
+in namespace `radar`, with the hub's address and the
 cluster token mode filled in. The hub accepts that ServiceAccount without you
 listing it in `clusterAPIJoin.serviceAccounts`. Watch it per cluster:
 
@@ -319,8 +319,11 @@ the release. Nothing asks you first and there is no pause between clusters;
 use an exact version when you want to choose the moment.
 
 **Extra Radar values.** `clusterAPIJoin.radar.values` is merged over what the chart
-fills in (`cloud.enabled`, `cloud.hubURL`, `cloud.clusterName`,
-`cloud.enrollment.clusterToken.enabled`, `cloud.caBundle`). The provider fills
+fills in (`cloud.enabled`, `cloud.hubURL`,
+`cloud.enrollment.serviceAccountToken.enabled`, `cloud.caBundle`). The hub
+names each cluster after its Cluster object, so the chart refuses
+`cloud.clusterName`, `cloud.clusterNamePrefix` and `cloud.clusterNameSuffix`
+here. The provider fills
 in Go templates in these values for each cluster, from the Cluster object
 (`.Cluster`), its control plane (`.ControlPlane`) and its infrastructure
 object (`.InfraCluster`):
@@ -328,8 +331,6 @@ object (`.InfraCluster`):
 ```yaml
 radar:
   values:
-    cloud:
-      clusterName: "{{ .Cluster.metadata.namespace }}-{{ .Cluster.metadata.name }}"
     podLabels:
       cluster-namespace: "{{ .Cluster.metadata.namespace }}"
     podAnnotations:
