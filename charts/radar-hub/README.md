@@ -211,8 +211,8 @@ against that list. The hub itself gets no Kubernetes permissions.
    ```
 
    Do not set an enrollment key or a cloud token alongside it.
-   `cloud.hubURL` must be the hub's `hub.publicURL`: the token is issued for
-   that address only.
+   `cloud.hubURL` must be the hub's `hub.publicURL`, path included. The token
+   is issued for its scheme and host only, without the path.
    Radar verifies the hub's TLS certificate, so a hub with a private or
    self-signed certificate needs `cloud.caBundle`.
 
