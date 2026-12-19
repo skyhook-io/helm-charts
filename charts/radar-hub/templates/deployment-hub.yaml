@@ -317,6 +317,10 @@ spec:
             - name: RADAR_HUB_OIDC_GOOGLE_GROUPS
               value: "true"
             {{- end }}
+            {{- with .Values.auth.oidc.allowedGroups }}
+            - name: RADAR_HUB_OIDC_ALLOWED_GROUPS
+              value: {{ join "," . | quote }}
+            {{- end }}
             {{- with .Values.auth.oidc.clusterAccess }}
             - name: RADAR_HUB_OIDC_CLUSTER_ACCESS
               value: {{ . | quote }}

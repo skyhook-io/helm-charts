@@ -1,0 +1,207 @@
+# auth.oidc.allowedGroups -> RADAR_HUB_OIDC_ALLOWED_GROUPS, comma-joined. The env
+# name is what the hub reads; a rename on either side renders fine and silently
+# lets everyone in, so the exact string is pinned here.
+suite: hub deployment OIDC allowed groups env
+templates:
+  - templates/deployment-hub.yaml
+  - templates/secret.yaml
+tests:
+  - it: omits the variable by default
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_ALLOWED_GROUPS
+          any: true
+
+  - it: joins the groups with commas
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: [radar-users, Platform Admins]
+      image.hub.tag: "1.18.1"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_ALLOWED_GROUPS
+            value: radar-users,Platform Admins
+
+  - it: rejects a group name with a comma
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: ["CN=Admins,OU=Corp"]
+      image.hub.tag: "1.18.1"
+    asserts:
+      - failedTemplate: {}
+
+  - it: rejects a blank group name
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: ["   "]
+      image.hub.tag: "1.18.1"
+    asserts:
+      - failedTemplate: {}
+
+  - it: rejects a blank group name next to a valid one
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: ["radar-users", " "]
+      image.hub.tag: "1.18.1"
+    asserts:
+      - failedTemplate: {}
+
+  - it: rejects a null entry
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: [~]
+      image.hub.tag: "1.18.1"
+    asserts:
+      - failedTemplate: {}
+
+  - it: rejects a null entry next to a valid one
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: ["radar-users", ~]
+      image.hub.tag: "1.18.1"
+    asserts:
+      - failedTemplate: {}
+
+  - it: keeps spaces inside a group name
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: ["Platform Admins"]
+      image.hub.tag: "1.18.1"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_ALLOWED_GROUPS
+            value: Platform Admins
+
+  - it: rejects an empty group name
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: [""]
+      image.hub.tag: "1.18.1"
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses a hub image that would ignore it
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: [radar-users]
+      image.hub.tag: "1.18.0"
+    asserts:
+      - failedTemplate:
+          errorPattern: auth.oidc.allowedGroups needs radar-hub 1.18.1 or later
+
+  - it: refuses a hub tag it cannot check
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: [radar-users]
+      image.hub.tag: main-abc123
+    asserts:
+      - failedTemplate:
+          errorPattern: cannot check
+
+  - it: refuses latest
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: [radar-users]
+      image.hub.tag: latest
+    asserts:
+      - failedTemplate:
+          errorPattern: cannot check
+
+  - it: refuses a leading v
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: [radar-users]
+      image.hub.tag: v1.18.1
+    asserts:
+      - failedTemplate:
+          errorPattern: cannot check
+
+  - it: does not check the image when the list is empty
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: latest
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: refuses an empty groupsClaim
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: [radar-users]
+      auth.oidc.groupsClaim: ""
+      image.hub.tag: "1.18.1"
+    asserts:
+      - failedTemplate:
+          errorPattern: needs auth.oidc.groupsClaim
+
+  - it: refuses a blank groupsClaim
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: [radar-users]
+      auth.oidc.groupsClaim: "   "
+      image.hub.tag: "1.18.1"
+    asserts:
+      - failedTemplate:
+          errorPattern: needs auth.oidc.groupsClaim
+
+  - it: refuses Google sign-in without Google groups
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: [radar@example.com]
+      auth.oidc.issuer: https://accounts.google.com
+      image.hub.tag: "1.18.1"
+    asserts:
+      - failedTemplate:
+          errorPattern: needs auth.oidc.googleGroups=true
+
+  - it: accepts Google sign-in with Google groups
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.allowedGroups: [radar@example.com]
+      auth.oidc.issuer: https://accounts.google.com
+      auth.oidc.googleGroups: true
+      image.hub.tag: "1.18.1"
+    asserts:
+      - notFailedTemplate: {}

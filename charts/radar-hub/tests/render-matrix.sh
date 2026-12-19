@@ -335,6 +335,35 @@ else
 fi
 rm -rf "${reuse:?}"
 
+echo "allowed groups need a hub that reads them and groups to read"
+AG=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set "auth.oidc.allowedGroups={radar-users}")
+check "allowedGroups + hub 1.18.1"              render "${AG[@]}" --set image.hub.tag=1.18.1
+check "allowedGroups + hub 1.18.0"              refuse "${AG[@]}" --set image.hub.tag=1.18.0
+check "allowedGroups + hub 1.18.1-rc.1"         refuse "${AG[@]}" --set image.hub.tag=1.18.1-rc.1
+check "allowedGroups + non-semver hub tag"      refuse "${AG[@]}" --set image.hub.tag=main-abc123
+check "allowedGroups + latest"                  refuse "${AG[@]}" --set image.hub.tag=latest
+check "allowedGroups + v1.18.1"                 refuse "${AG[@]}" --set image.hub.tag=v1.18.1
+check "allowedGroups + hub 1.20.0"              render "${AG[@]}" --set image.hub.tag=1.20.0
+check "latest without allowedGroups"            render --set image.hub.tag=latest
+check "allowedGroups + empty groupsClaim"       refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set auth.oidc.groupsClaim=
+check "allowedGroups without OIDC"              refuse --set "auth.oidc.allowedGroups={radar-users}" --set image.hub.tag=1.18.1
+check "allowedGroups + Google, no googleGroups" refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set auth.oidc.issuer=https://accounts.google.com
+check "allowedGroups + Google + googleGroups"   render "${AG[@]}" --set image.hub.tag=1.18.1 --set auth.oidc.issuer=https://accounts.google.com --set auth.oidc.googleGroups=true
+check "allowedGroups with a comma in a name"    refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=CN=a\\,OU=b"
+check "allowedGroups with a blank name"         refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=   "
+check "allowedGroups valid + blank name"        refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups={radar-users, }"
+check "allowedGroups blank, schema skipped"     refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=   " --skip-schema-validation
+check "allowedGroups comma, schema skipped"     refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=CN=a\\,OU=b" --skip-schema-validation
+check "allowedGroups null entry, schema skipped" refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=null" --skip-schema-validation
+check "allowedGroups number, schema skipped"    refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=42" --skip-schema-validation
+check "allowedGroups false, schema skipped"     refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set auth.oidc.allowedGroups=false --skip-schema-validation
+check "allowedGroups 0, schema skipped"         refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set auth.oidc.allowedGroups=0 --skip-schema-validation
+check "allowedGroups \"\", schema skipped"        refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set-string auth.oidc.allowedGroups= --skip-schema-validation
+# Not on top of AG: helm merges a map into the list AG already set.
+check "allowedGroups {}, schema skipped"        refuse --set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set image.hub.tag=1.18.1 --set-json 'auth.oidc.allowedGroups={}' --skip-schema-validation
+check "allowedGroups a string, schema skipped"  refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set-string auth.oidc.allowedGroups=radar-users --skip-schema-validation
+check "allowedGroups with a space in a name"    render "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=Platform Admins"
+
 echo "web certificate"
 has   "selfSigned renders the TLS Secret"       'name: t-radar-hub-web-tls' "${SS[@]}"
 has   "the Secret is type kubernetes.io/tls"    'type: kubernetes.io/tls' "${SS[@]}"
