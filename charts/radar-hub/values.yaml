@@ -632,12 +632,6 @@ clusterAPIJoin:
   # Token issuers the hub accepts, exact match. Empty keeps the hub's default,
   # https://kubernetes.default.svc.cluster.local, which kubeadm clusters use.
   issuers: []
-  # Other addresses of this hub that Radar may use as cloud.hubURL, besides
-  # hub.publicURL, e.g. https://hub.internal.example.com. Radar asks its
-  # cluster for a token made out to the address it uses, and the hub accepts
-  # only tokens made out to one of its own. Scheme and host only, no path.
-  # HTTPS only, except http://localhost, http://127.x.x.x or http://[::1].
-  audiences: []
   # The controller pod. One replica; running two is not supported.
   controller:
     resources:

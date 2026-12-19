@@ -519,17 +519,6 @@ chart's other guards.
 {{- fail (printf "clusterAPIJoin.issuers[%d] is %q - give one issuer per entry, exactly as the workload cluster's API server sets it (--service-account-issuer), with no spaces or commas" $i (toString $issuer)) -}}
 {{- end -}}
 {{- end -}}
-{{- range $i, $audience := ($caj.audiences | default list) -}}
-{{- $a := toString $audience -}}
-{{- $u := urlParse $a -}}
-{{- $host := regexReplaceAll ":[0-9]+$" $u.host "" | lower -}}
-{{- if or (not (kindIs "string" $audience)) (not (has $u.scheme (list "https" "http"))) (not $host) $u.userinfo (not (has $u.path (list "" "/"))) $u.query $u.fragment (contains "?" $a) (contains "#" $a) (contains "*" $a) (regexMatch "[[:space:],\\\\]" $a) -}}
-{{- fail (printf "clusterAPIJoin.audiences[%d] is %q - give another address of this hub as scheme and host only, e.g. https://hub.internal.example.com, with no path, user, query or wildcard" $i $a) -}}
-{{- end -}}
-{{- if and (eq $u.scheme "http") (not (or (eq $host "localhost") (eq $host "[::1]") (regexMatch "^127\\.[0-9]+\\.[0-9]+\\.[0-9]+$" $host))) -}}
-{{- fail (printf "clusterAPIJoin.audiences[%d] is %q - use https://; plain http is accepted only for localhost, 127.x.x.x and [::1]" $i $a) -}}
-{{- end -}}
-{{- end -}}
 {{- if not (has ($caj.approval | default "auto") (list "auto" "manual")) -}}
 {{- fail (printf "clusterAPIJoin.approval must be \"auto\" or \"manual\", got %q" (toString $caj.approval)) -}}
 {{- end -}}

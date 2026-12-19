@@ -403,11 +403,6 @@ envis "serviceAccounts are comma joined"        HUB_CLUSTER_API_JOIN_SERVICE_ACC
 envis "issuers are comma joined"                HUB_CLUSTER_API_JOIN_ISSUERS https://a.example,https://b.example "${CAJNS[@]}" --set 'clusterAPIJoin.issuers={https://a.example,https://b.example}'
 lacks "no issuers variable by default"          'name: HUB_CLUSTER_API_JOIN_ISSUERS' "${CAJNS[@]}"
 envis "organization reaches the hub"            HUB_CLUSTER_API_JOIN_ORGANIZATION org_1 "${CAJNS[@]}" --set clusterAPIJoin.organization=org_1
-envis "other hub addresses are comma joined"    HUB_CLUSTER_API_JOIN_AUDIENCES https://a.example,https://b.example "${CAJNS[@]}" --set 'clusterAPIJoin.audiences={https://a.example,https://b.example}'
-lacks "no audiences variable by default"        'name: HUB_CLUSTER_API_JOIN_AUDIENCES' "${CAJNS[@]}"
-check "a hub address with a path"               refuse "${CAJNS[@]}" --set 'clusterAPIJoin.audiences={https://a.example/hub}'
-check "a plain http hub address"                refuse "${CAJNS[@]}" --set 'clusterAPIJoin.audiences={http://a.example}'
-check "a loopback http hub address"             render "${CAJNS[@]}" --set 'clusterAPIJoin.audiences={http://localhost:8080}'
 check "a hub older than 1.18.1"                 refuse "${CAJNS[@]}" --set image.hub.tag=1.18.0
 check "a hub tag that is not a version"         render "${CAJNS[@]}" --set image.hub.tag=main-abc123
 envis "the controller watches the namespaces"   CAPI_KEYSYNC_NAMESPACES capi-a,capi-b "${CAJNS[@]}"
@@ -430,7 +425,7 @@ if [ -n "$(hub_annotations)" ] && [ "$(hub_annotations)" = "$(hub_annotations "$
 else printf '  FAIL  %-46s differ from off\n' "hub pod annotations with the feature on"; fails=$((fails+1)); fi
 # helm upgrade --reuse-values from a release whose values predate the feature
 # has only the keys given on the command line. null removes a default here.
-REUSE=("${CAJNS[@]}" --set clusterAPIJoin.serviceAccounts=null --set clusterAPIJoin.networkPolicy=null --set clusterAPIJoin.controller=null --set clusterAPIJoin.approval=null --set clusterAPIJoin.trustByDefault=null --set clusterAPIJoin.issuers=null --set clusterAPIJoin.organization=null --set clusterAPIJoin.audiences=null --set clusterAPIJoin.allNamespaces=null)
+REUSE=("${CAJNS[@]}" --set clusterAPIJoin.serviceAccounts=null --set clusterAPIJoin.networkPolicy=null --set clusterAPIJoin.controller=null --set clusterAPIJoin.approval=null --set clusterAPIJoin.trustByDefault=null --set clusterAPIJoin.issuers=null --set clusterAPIJoin.organization=null --set clusterAPIJoin.allNamespaces=null)
 check "only enabled and namespaces set"         render "${REUSE[@]}"
 envis "radar/radar without the key"             HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS radar/radar "${REUSE[@]}"
 envis "approval auto without the key"           HUB_CLUSTER_API_JOIN_APPROVAL auto "${REUSE[@]}"

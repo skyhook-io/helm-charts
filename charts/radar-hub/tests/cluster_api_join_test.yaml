@@ -714,11 +714,6 @@ tests:
           content:
             name: HUB_CLUSTER_API_JOIN_ORGANIZATION
           any: true
-      - notContains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: HUB_CLUSTER_API_JOIN_AUDIENCES
-          any: true
 
   - it: passes the hub every policy value that is set
     template: templates/deployment-hub.yaml
@@ -731,13 +726,7 @@ tests:
       clusterAPIJoin.trustByDefault: true
       clusterAPIJoin.serviceAccounts: ["radar/radar", "observability/radar-agent"]
       clusterAPIJoin.issuers: ["https://kubernetes.default.svc.cluster.local", "https://issuer.example"]
-      clusterAPIJoin.audiences: ["https://hub.internal.example", "https://10.0.0.5:8443"]
     asserts:
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: HUB_CLUSTER_API_JOIN_AUDIENCES
-            value: https://hub.internal.example,https://10.0.0.5:8443
       - contains:
           path: spec.template.spec.containers[0].env
           content:
@@ -1057,49 +1046,6 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "at '/clusterAPIJoin/networkPolicy/apiServerPorts/0'"
-
-  # ---- other hub addresses -------------------------------------------------
-  - it: accepts a loopback http address
-    template: templates/secret.yaml
-    values:
-      - values/required-base.yaml
-      - values/cluster-api-join.yaml
-    set:
-      clusterAPIJoin.audiences: ["http://localhost:8080", "http://127.0.0.1", "https://hub.example/"]
-    asserts:
-      - notFailedTemplate: {}
-
-  - it: refuses a hub address with a path
-    template: templates/secret.yaml
-    values:
-      - values/required-base.yaml
-      - values/cluster-api-join.yaml
-    set:
-      clusterAPIJoin.audiences: ["https://hub.example/radar-hub"]
-    asserts:
-      - failedTemplate:
-          errorPattern: "at '/clusterAPIJoin/audiences/0'"
-
-  - it: refuses a plain http hub address that is not loopback
-    template: templates/secret.yaml
-    values:
-      - values/required-base.yaml
-      - values/cluster-api-join.yaml
-    set:
-      clusterAPIJoin.audiences: ["http://hub.example"]
-    asserts:
-      - failedTemplate:
-          errorPattern: "clusterAPIJoin.audiences\\[0\\] is \"http://hub.example\" - use https://"
-
-  - it: refuses two hub addresses in one entry
-    template: templates/secret.yaml
-    values:
-      - values/required-base.yaml
-      - values/cluster-api-join.yaml
-    set:
-      clusterAPIJoin.audiences: ["https://a.example,https://b.example"]
-    asserts:
-      - failedTemplate: {}
 
   # ---- hub version -----------------------------------------------------------
   - it: refuses a hub older than 1.18.1

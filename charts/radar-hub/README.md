@@ -211,8 +211,8 @@ against that list. The hub itself gets no Kubernetes permissions.
    ```
 
    Do not set an enrollment key or a cloud token alongside it.
-   `cloud.hubURL` must be the hub's `hub.publicURL`, or an address listed in
-   `clusterAPIJoin.audiences`: the token is issued for that address only.
+   `cloud.hubURL` must be the hub's `hub.publicURL`: the token is issued for
+   that address only.
    Radar verifies the hub's TLS certificate, so a hub with a private or
    self-signed certificate needs `cloud.caBundle`.
 
@@ -234,7 +234,6 @@ against that list. The hub itself gets no Kubernetes permissions.
 | `clusterAPIJoin.allNamespaces` | `false` | Watch every namespace through a ClusterRole. |
 | `clusterAPIJoin.serviceAccounts` | `["radar/radar"]` | The ServiceAccounts Radar runs as in the workload clusters, as `<namespace>/<serviceaccount>`. Only their tokens are accepted. No wildcards, and never a ServiceAccount named `default`. If you install Radar under another namespace or name, list it here. |
 | `clusterAPIJoin.issuers` | `[]` | Token issuers the hub accepts. Empty keeps the hub's default, `https://kubernetes.default.svc.cluster.local`, which kubeadm clusters use. |
-| `clusterAPIJoin.audiences` | `[]` | Other addresses of this hub that Radar may use as `cloud.hubURL`, besides `hub.publicURL`. Scheme and host only, for example `https://hub.internal.example.com`. Each needs a TLS certificate Radar trusts. |
 | `clusterAPIJoin.organization` | `""` | Id of the organization these clusters join. Required only on a hub with several organizations. |
 | `clusterAPIJoin.approval` | `auto` | `auto`: a new cluster joins right away. `manual`: an owner approves each one. |
 | `clusterAPIJoin.trustByDefault` | `false` | Whether a cluster that joins this way starts out trusted. |
@@ -324,7 +323,7 @@ kubectl -n radar logs deploy/radar
 | --- | --- |
 | The hub does not know this cluster's signing key | The cluster is not in a watched namespace, or has not reached the hub yet. See the section above. |
 | The hub does not have its list of Cluster API clusters, or the list is out of date | Check that the controller is running, as in the section above. |
-| The token is not for this hub's address | Set Radar's `cloud.hubURL` to the hub's `hub.publicURL`, or add the address Radar uses to `clusterAPIJoin.audiences`. |
+| The token is not for this hub's address | Set Radar's `cloud.hubURL` to the hub's `hub.publicURL`. |
 | Radar runs as a ServiceAccount the hub does not accept | Add it to `clusterAPIJoin.serviceAccounts`, or install Radar as `radar` in the namespace `radar`. |
 | The tokens are issued by an issuer the hub does not accept | Add that issuer to `clusterAPIJoin.issuers`. |
 | The hub already has a cluster with this identity that joined another way | That Radar joined with an enrollment key before. Remove the cluster on the Clusters page and let it back in, as below. It then joins as a new cluster. |

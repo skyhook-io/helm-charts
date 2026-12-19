@@ -485,10 +485,6 @@ spec:
             - name: HUB_CLUSTER_API_JOIN_ISSUERS
               value: {{ join "," . | quote }}
             {{- end }}
-            {{- with $caj.audiences }}
-            - name: HUB_CLUSTER_API_JOIN_AUDIENCES
-              value: {{ join "," . | quote }}
-            {{- end }}
             {{- end }}
             {{- if include "radar-hub.webTLSIsPublic" . }}
             {{- /* The certificate that serves the hub's public address,
