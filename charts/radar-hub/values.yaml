@@ -710,7 +710,7 @@ auth:
     # and personal access tokens. To cut someone off, remove them on the Hub's
     # Members page, not only at the IdP.
     #
-    # Requires radar-hub 1.19.0 or later, with image.hub.tag set to a plain
+    # Requires radar-hub 1.18.1 or later, with image.hub.tag set to a plain
     # version number.
     allowedGroups: []
     # Keep the IdP refresh token on the session and refresh the ID token before
