@@ -295,6 +295,46 @@ check "googleGroups + clusterAccess=idp"        render "${GG[@]}" --set image.hu
 check "googleGroups + clusterAccess=roles"      render "${GG[@]}" --set image.hub.tag=1.17.0 --set auth.oidc.clusterAccess=roles
 check "token mode without googleGroups"         render --set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set image.hub.tag=1.17.0 --set auth.oidc.clusterAccess=token --set auth.oidc.useRefreshToken=true
 
+echo "the OIDC issuer's CA bundle"
+CAO=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set image.hub.tag=1.18.1)
+CAPEM=$'-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----'
+envis "inline bundle sets the variable"         RADAR_HUB_OIDC_CA_FILE /etc/radar-hub/oidc-ca/ca.crt "${CAO[@]}" --set-string "auth.oidc.caBundle=$CAPEM"
+has   "inline bundle renders its ConfigMap"     'name: t-radar-hub-oidc-ca$' "${CAO[@]}" --set-string "auth.oidc.caBundle=$CAPEM"
+envis "existing ConfigMap sets the variable"    RADAR_HUB_OIDC_CA_FILE /etc/radar-hub/oidc-ca/ca.crt "${CAO[@]}" --set auth.oidc.caBundleExistingConfigMap=ca
+envis "existing Secret sets the variable"       RADAR_HUB_OIDC_CA_FILE /etc/radar-hub/oidc-ca/ca.crt "${CAO[@]}" --set auth.oidc.caBundleExistingSecret=ca
+has   "existing Secret is mounted"              'secretName: "ca"' "${CAO[@]}" --set auth.oidc.caBundleExistingSecret=ca
+lacks "no bundle, no variable"                  'name: RADAR_HUB_OIDC_CA_FILE' "${CAO[@]}"
+check "two bundle sources"                      refuse "${CAO[@]}" --set auth.oidc.caBundleExistingConfigMap=a --set auth.oidc.caBundleExistingSecret=b
+check "bundle without an issuer"                refuse --set auth.oidc.caBundleExistingConfigMap=a
+check "inline bundle that is not PEM"           refuse "${CAO[@]}" --set auth.oidc.caBundle=nope
+# Same rules as airGapped: an unreadable tag is refused, not waved through.
+CAG=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set auth.oidc.caBundleExistingConfigMap=ca)
+check "caBundle + default hub image"            refuse "${CAG[@]}"
+for tag in 1.18.1 1.18.3 2.0.0; do
+  check "caBundle + $tag"                         render "${CAG[@]}" --set image.hub.tag="$tag"
+done
+for tag in 1.18.0 1.18.1-rc.1 v1.18.1 1.18 latest sha-abc123; do
+  check "caBundle + $tag"                         refuse "${CAG[@]}" --set image.hub.tag="$tag"
+done
+check "old hub with no caBundle"                render --set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set image.hub.tag=1.18.0
+# helm upgrade --reuse-values keeps the release's old chart values, which have
+# none of the caBundle keys, so they are nil rather than "". Render with the
+# last chart released before them as the base and check the Secret's own key
+# is mounted.
+reuse=$(mktemp -d)
+if git show radar-hub-1.18.0:charts/radar-hub/values.yaml > "$reuse/old-values.yaml" 2>/dev/null; then
+  cp -R . "$reuse/chart" && cp "$reuse/old-values.yaml" "$reuse/chart/values.yaml"
+  if helm template t "$reuse/chart" "${BASE[@]}" "${CAO[@]}" --set auth.oidc.caBundleExistingSecret=ca --set auth.oidc.caBundleExistingKey=tls.crt 2>&1 \
+      | grep -A3 'secretName: "ca"' | grep -q 'key: "tls.crt"'; then
+    printf '  ok    %-46s %s\n' "reuse-values: existing Secret, custom key" "mounts tls.crt"
+  else
+    printf '  FAIL  %-46s %s\n' "reuse-values: existing Secret, custom key" "does not mount key tls.crt"; fails=$((fails+1))
+  fi
+else
+  printf '  FAIL  %-46s %s\n' "reuse-values: existing Secret, custom key" "tag radar-hub-1.18.0 not found (fetch tags)"; fails=$((fails+1))
+fi
+rm -rf "${reuse:?}"
+
 echo "allowed groups need a hub that reads them and groups to read"
 AG=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set "auth.oidc.allowedGroups={radar-users}")
 check "allowedGroups + hub 1.18.1"              render "${AG[@]}" --set image.hub.tag=1.18.1
