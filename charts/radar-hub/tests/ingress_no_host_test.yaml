@@ -1,0 +1,31 @@
+# An Ingress rule with no host matches every hostname and a bare IP address,
+# for a hub that is reached by IP. `host: ""` must leave the field out: an
+# Ingress with host "" set is the same thing, but an absent field is what
+# controllers and policy tools expect.
+suite: ingress rule with no host
+templates:
+  - templates/ingress.yaml
+tests:
+  - it: leaves host out when it is empty
+    values:
+      - values/required-base.yaml
+    set:
+      ingress.enabled: true
+      ingress.hosts: [{host: "", paths: [{path: /, pathType: Prefix}]}]
+    asserts:
+      - notExists:
+          path: spec.rules[0].host
+      - equal:
+          path: spec.rules[0].http.paths[0].pathType
+          value: Prefix
+
+  - it: still sets a named host
+    values:
+      - values/required-base.yaml
+    set:
+      ingress.enabled: true
+      ingress.hosts: [{host: example.com, paths: [{path: /, pathType: Prefix}]}]
+    asserts:
+      - equal:
+          path: spec.rules[0].host
+          value: example.com

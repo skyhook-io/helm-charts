@@ -1027,6 +1027,8 @@ ingress:
   # clients look up. Paths you list replace all of these and render as
   # written; with a path in hub.publicURL, one of them must be a Prefix path
   # that covers it.
+  # host: "" makes a rule with no host, which matches every hostname and a
+  # bare IP address. Use it when the hub is reached by IP, with no DNS name.
   hosts: []
     # - host: radar.acme.example
     #   paths:                 # optional
