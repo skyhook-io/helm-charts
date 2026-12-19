@@ -21,6 +21,12 @@ spec:
         {{- /* The hub reads the logos at startup: roll it when they change. */}}
         checksum/branding: {{ include (print $.Template.BasePath "/configmap-branding.yaml") . | sha256sum }}
         {{- end }}
+        {{- if and (include "radar-hub.oidcCABundle" .) .Values.auth.oidc.caBundle }}
+        {{- /* Roll the hub when the inline CA bundle changes, so an upgrade
+               applies it at once. A changed existing ConfigMap or Secret is
+               read again by the running hub. */}}
+        checksum/oidc-ca: {{ include (print $.Template.BasePath "/configmap-oidc-ca.yaml") . | sha256sum }}
+        {{- end }}
         {{- with .Values.hub.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -303,6 +309,10 @@ spec:
             - name: RADAR_HUB_OIDC_USE_REFRESH_TOKEN
               value: "true"
             {{- end }}
+            {{- if include "radar-hub.oidcCABundle" . }}
+            - name: RADAR_HUB_OIDC_CA_FILE
+              value: /etc/radar-hub/oidc-ca/ca.crt
+            {{- end }}
             {{- if .Values.auth.oidc.googleGroups }}
             - name: RADAR_HUB_OIDC_GOOGLE_GROUPS
               value: "true"
@@ -559,7 +569,7 @@ spec:
             periodSeconds: {{ .Values.hub.readinessProbe.periodSeconds }}
           resources:
             {{- toYaml .Values.hub.resources | nindent 12 }}
-          {{- if or .Values.license.key .Values.license.existingSecret (include "radar-hub.webTLSIsPublic" .) (include "radar-hub.brandingLogos" .) }}
+          {{- if or .Values.license.key .Values.license.existingSecret (include "radar-hub.webTLSIsPublic" .) (include "radar-hub.brandingLogos" .) (include "radar-hub.oidcCABundle" .) }}
           volumeMounts:
             {{- if or .Values.license.key .Values.license.existingSecret }}
             - name: license
@@ -576,8 +586,13 @@ spec:
               mountPath: /etc/radar-hub-branding
               readOnly: true
             {{- end }}
+            {{- if include "radar-hub.oidcCABundle" . }}
+            - name: oidc-ca
+              mountPath: /etc/radar-hub/oidc-ca
+              readOnly: true
+            {{- end }}
           {{- end }}
-      {{- if or .Values.license.key .Values.license.existingSecret (include "radar-hub.webTLSIsPublic" .) (include "radar-hub.brandingLogos" .) }}
+      {{- if or .Values.license.key .Values.license.existingSecret (include "radar-hub.webTLSIsPublic" .) (include "radar-hub.brandingLogos" .) (include "radar-hub.oidcCABundle" .) }}
       volumes:
         {{- if include "radar-hub.webTLSIsPublic" . }}
         - name: web-tls
@@ -603,6 +618,26 @@ spec:
         - name: branding
           configMap:
             name: {{ include "radar-hub.brandingName" . | quote }}
+        {{- end }}
+        {{- if include "radar-hub.oidcCABundle" . }}
+        {{- $oidc := .Values.auth.oidc }}
+        {{- /* Whatever the source and key, the hub reads one path. It reads
+               the file again on every call to the issuer, so a rotated
+               ConfigMap or Secret is trusted once the kubelet updates the
+               mounted file, with no restart. */}}
+        - name: oidc-ca
+          {{- if $oidc.caBundleExistingSecret }}
+          secret:
+            secretName: {{ $oidc.caBundleExistingSecret | quote }}
+          {{- else }}
+          configMap:
+            name: {{ default (include "radar-hub.oidcCAName" .) $oidc.caBundleExistingConfigMap | quote }}
+          {{- end }}
+            items:
+              {{- /* Truthiness, never ne "": after helm upgrade --reuse-values
+                     from a chart without these keys they are nil, not "". */}}
+              - key: {{ ternary "ca.crt" (default "ca.crt" $oidc.caBundleExistingKey) (not (empty $oidc.caBundle)) | quote }}
+                path: ca.crt
         {{- end }}
       {{- end }}
       {{- with .Values.hub.nodeSelector }}

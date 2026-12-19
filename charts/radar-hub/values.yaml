@@ -588,6 +588,27 @@ auth:
     clientSecret: ""
     clientSecretExistingSecret: ""   # Secret with key `client-secret`.
     callbackURL: ""      # <hub.publicURL>/api/auth/oidc/callback
+    # CA certificates to trust for an OIDC issuer whose certificate is signed by
+    # a private CA. The system roots stay trusted. Set ONE of:
+    #   caBundle                  -> the PEM inline. Stored in a ConfigMap, since
+    #                                it is a public certificate.
+    #   caBundleExistingConfigMap -> a ConfigMap in this release's namespace
+    #   caBundleExistingSecret    -> a Secret in this release's namespace
+    # caBundleExistingKey is the key holding the PEM in that ConfigMap or Secret.
+    # Empty = ca.crt.
+    #
+    # Certificates only (BEGIN CERTIFICATE), one or more. The Hub won't start if
+    # it can't read the file or the file holds anything else. A CA rotated in an
+    # existing ConfigMap or Secret (for example by cert-manager or trust-manager)
+    # is picked up with no restart, though it may take a few minutes. Changing
+    # caBundle restarts the Hub on upgrade.
+    #
+    # Requires radar-hub 1.18.1 or later, with image.hub.tag set to a plain
+    # version number.
+    caBundle: ""
+    caBundleExistingConfigMap: ""
+    caBundleExistingSecret: ""
+    caBundleExistingKey: ""
     # Role given to new OIDC users on first sign-in (owner | member | viewer).
     # Roles are managed in the hub by an owner afterwards; they are not synced
     # from IdP groups.
