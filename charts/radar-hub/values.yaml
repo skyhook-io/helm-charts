@@ -650,8 +650,7 @@ clusterAPIJoin:
   #
   # A cluster with no value gets no token, so people can't open it. A
   # cluster listed in auth.oidc.clusterAudiences keeps the entry from there.
-  # Needs a hub image that reads the audience from Cluster API; the 1.18.1
-  # check the chart makes does not prove that.
+  # Needs radar-hub 1.18.1 or later.
   tokenAudience:
     # Annotation key on the Cluster object whose value is the audience.
     clusterAnnotation: ""

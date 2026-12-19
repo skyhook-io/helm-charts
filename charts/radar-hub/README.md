@@ -297,10 +297,8 @@ can add it for you, see
 
 **Requirements.** `auth.oidc.clusterAccess: token` with
 `auth.oidc.clusterToken: id_token` (the default), no
-`auth.oidc.mcpOAuth.tokenExchange`, and a hub image that reads audiences from
-Cluster API. The chart refuses the first three when they are wrong. It checks
-that `image.hub.tag` is 1.18.1 or newer, which does not prove the image has
-this feature.
+`auth.oidc.mcpOAuth.tokenExchange`, and radar-hub 1.18.1 or later. The chart
+refuses all four when they are wrong.
 
 **To turn it on**, set the values and run `helm upgrade`. Then:
 
