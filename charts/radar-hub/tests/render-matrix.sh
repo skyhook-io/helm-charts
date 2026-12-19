@@ -510,6 +510,9 @@ has   "its Role is in the named namespace"      'name: t-radar-hub-capi-keysync-
 envis "the value defaults to the client ID"     CAPI_KEYSYNC_TRUSTED_PEER_VALUE c "${TOK[@]}" "${OBJ[@]}" "${TP[@]}"
 lacks "nothing rendered for it when unset"      '"watch", "patch"|trusted-peer|TRUSTED_PEER' "${TOK[@]}" "${OBJ[@]}"
 check "no source to name the objects"           refuse "${TOK[@]}" "${TP[@]}"
+check "the object named by an annotation"       refuse "${TOK[@]}" "${ANN[@]}" "${TP[@]}"
+check "an annotation read ahead of the object"  refuse "${TOK[@]}" "${ANN[@]}" "${OBJ[@]}" "${TP[@]}"
+check "a label read ahead of the object"        refuse "${TOK[@]}" "${OBJ[@]}" "${TP[@]}" --set "$TA.clusterLabel=fleet.example.com/oidc-client-id"
 check "no namespace"                            refuse "${TOK[@]}" "${OBJ[@]}" "${TP[@]}" --set "$TA.trustedPeer.namespace="
 check "a wildcard resource, schema skipped"     refuse "${TOK[@]}" "${OBJ[@]}" "${TP[@]}" --set "$TA.trustedPeer.resource=*" --skip-schema-validation
 check "a wildcard group, schema skipped"        refuse "${TOK[@]}" "${OBJ[@]}" "${TP[@]}" --set "$TA.trustedPeer.group=*" --skip-schema-validation

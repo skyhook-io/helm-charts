@@ -590,8 +590,16 @@ chart's other guards.
 {{- end -}}
 {{- end -}}
 {{- if $tpResource -}}
-{{- if not (include "radar-hub.clusterAPIJoinTokenAudienceEnabled" .) -}}
-{{- fail "clusterAPIJoin.tokenAudience.trustedPeer needs a place to read each cluster's audience from: the value read there is the name of the object to change. Set tokenAudience.clusterAnnotation, clusterLabel or fromObject, or remove trustedPeer" -}}
+{{- /* The value read names the object to change, so it may come only
+       from the other object. Anyone who can edit a Cluster can set an
+       annotation or a label on it, and those are read first. */ -}}
+{{- if not $objResource -}}
+{{- fail "clusterAPIJoin.tokenAudience.trustedPeer needs tokenAudience.fromObject: the value read for a cluster is the name of the object to change, and only a field of another object may name it. Set fromObject.resource and fromObject.fieldPath, or remove trustedPeer" -}}
+{{- end -}}
+{{- range $key := list "clusterAnnotation" "clusterLabel" -}}
+{{- if get $ta $key -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer can't be used with tokenAudience.%s: it is read before fromObject, and whoever can edit a Cluster object could then name any object to change. Clear tokenAudience.%s and read the audience from fromObject only, or remove trustedPeer" $key $key) -}}
+{{- end -}}
 {{- end -}}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $tpResource) -}}
 {{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.resource is %q - give one plural, lower-case resource name, e.g. oidcclients" $tpResource) -}}

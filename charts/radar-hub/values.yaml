@@ -677,10 +677,10 @@ clusterAPIJoin:
     scopes: []
     # Optional: let the controller add this hub's client to the list of
     # trusted peers on each cluster's sign-in client, so nobody edits those
-    # objects by hand. Off unless resource is set. Needs a place to read the
-    # audience from above: the object changed for a cluster is the one in
-    # `namespace` whose NAME is the value read for that cluster, before
-    # prefix and suffix.
+    # objects by hand. Off unless resource is set. Needs fromObject above,
+    # with clusterAnnotation and clusterLabel empty: the object changed for a
+    # cluster is the one in `namespace` whose NAME is the value read for that
+    # cluster, before prefix and suffix.
     #
     # This edits objects another system owns. The controller adds one entry
     # to one list and changes nothing else: it never removes or reorders
@@ -689,9 +689,10 @@ clusterAPIJoin:
     # resource in this one namespace. Uninstalling leaves the entries in
     # place.
     #
-    # With this on, whoever can write the place the audience is read from can
-    # make this hub a trusted peer of any object of this resource in this
-    # namespace. Read the audience from a field only the platform writes.
+    # With this on, whoever can write the fromObject field can make this hub
+    # a trusted peer of any object of this resource in this namespace. Read
+    # a field only a platform controller writes, such as a status field, and
+    # keep only cluster clients in that namespace.
     trustedPeer:
       group: ""       # API group, e.g. idp.example.com. "" is the core group.
       version: ""     # e.g. v1. Empty = the version the API server prefers.

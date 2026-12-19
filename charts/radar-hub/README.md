@@ -346,6 +346,10 @@ For each cluster that has an audience, the controller finds the object in
 `namespace` whose name is the value it read for that cluster, before `prefix`
 and `suffix`, and adds `value` to the list at `fieldPath`.
 
+It works only with `fromObject`, and with `clusterAnnotation` and
+`clusterLabel` both empty. The chart refuses any other mix, because anyone
+who can edit a Cluster object can set an annotation or a label on it.
+
 | Value | Default | What it does |
 | --- | --- | --- |
 | `tokenAudience.trustedPeer.group` | `""` | API group of the objects to change. Empty is the core group. |
@@ -379,11 +383,21 @@ that one namespace, through a Role and RoleBinding there. RBAC can't limit
 this to some object names, so the controller can patch every object of that
 resource in that namespace.
 
-**Who you trust, again.** With this on, whoever can write the place the
-audience is read from can make the hub a trusted peer of any object of this
-resource in this namespace, and the hub then asks for that client's tokens for
-people who open the cluster. Read the audience from a field that only the
-platform writes, such as a status field.
+**Who you trust, again.** With this on, whoever can write the `fromObject`
+field, on an object in a watched namespace that has the same name as a
+Cluster with a published key, can name any object of this resource in this
+namespace. The controller makes the hub a trusted peer of it. The hub then
+asks the identity provider for that client's tokens for people who open the
+cluster, and sends them to that cluster's Radar. The identity provider's
+trusted peer list no longer limits which clients the hub can ask for; write
+access to that one field does. Two things keep it narrow, and both are yours
+to set up:
+
+- Read a field that only a platform controller writes. A status field, on a
+  resource whose status only that controller can update, is the usual choice.
+  A `spec` field that people edit gives each of them this power.
+- Keep only cluster clients in `trustedPeer.namespace`. The controller can't
+  tell a cluster's client from any other object of that resource there.
 
 ### What the chart creates
 

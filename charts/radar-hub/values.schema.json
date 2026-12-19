@@ -619,7 +619,7 @@
             },
             "trustedPeer": {
               "type": "object",
-              "description": "Optional: add this hub's client to a list of strings on each cluster's sign-in client object. Off unless resource is set.",
+              "description": "Optional: add this hub's client to a list of strings on each cluster's sign-in client object. Off unless resource is set. Needs fromObject, with clusterAnnotation and clusterLabel empty.",
               "properties": {
                 "group": {
                   "type": "string",

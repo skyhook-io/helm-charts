@@ -254,7 +254,44 @@ tests:
       clusterAPIJoin.tokenAudience.trustedPeer.fieldPath: spec.trustedPeers
     asserts:
       - failedTemplate:
-          errorPattern: "trustedPeer needs a place to read each cluster's audience from"
+          errorPattern: "trustedPeer needs tokenAudience.fromObject"
+
+  # The value read names the object the controller changes. Anyone who can
+  # edit a Cluster object can set an annotation or a label on it.
+  - it: refuses a trusted peer named by a Cluster annotation
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client
+      clusterAPIJoin.tokenAudience.trustedPeer.resource: oidcclients
+      clusterAPIJoin.tokenAudience.trustedPeer.namespace: idp
+      clusterAPIJoin.tokenAudience.trustedPeer.fieldPath: spec.trustedPeers
+    asserts:
+      - failedTemplate:
+          errorPattern: "trustedPeer needs tokenAudience.fromObject"
+
+  - it: refuses a trusted peer when an annotation is read ahead of the object
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-trusted-peer.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client
+    asserts:
+      - failedTemplate:
+          errorPattern: "trustedPeer can't be used with tokenAudience.clusterAnnotation"
+
+  - it: refuses a trusted peer when a label is read ahead of the object
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-trusted-peer.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterLabel: fleet.example.com/oidc-client
+    asserts:
+      - failedTemplate:
+          errorPattern: "trustedPeer can't be used with tokenAudience.clusterLabel"
 
   - it: refuses a wildcard resource
     template: templates/secret.yaml
