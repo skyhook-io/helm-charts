@@ -280,7 +280,7 @@ clusterAPIJoin:
 | `tokenAudience.fromObject.resource` | `""` | Its plural, lower-case resource name. Needs `fieldPath`. |
 | `tokenAudience.fromObject.fieldPath` | `""` | Dot path to a string field, such as `status.oidcClient.name`. Field names only, no list indexes. |
 | `tokenAudience.prefix`, `tokenAudience.suffix` | `""` | Text put before and after the value read. With `prefix: oidc-client-`, the value `east-1` becomes the audience `oidc-client-east-1`. |
-| `tokenAudience.scopes` | `[]` | Scopes the hub requests to get a cluster's token. `{audience}` is replaced with the cluster's audience. Empty uses the scope Dex expects, `audience:server:client_id:{audience}`. |
+| `tokenAudience.scopes` | `[]` | Scopes the hub requests to get a cluster's token. Each must contain `{audience}`, which is replaced with the cluster's audience. Empty uses the scope Dex expects, `audience:server:client_id:{audience}`. |
 
 With `fromObject.resource` set, the controller also gets `get`, `list` and
 `watch` on that one resource in that one API group, in the namespaces it
@@ -309,6 +309,14 @@ this feature.
   cluster.
 - `auth.oidc.clusterAudiences` still works. A cluster listed there keeps that
   entry, whatever the controller reads for it.
+- A cluster that joined with an enrollment key has no audience from the
+  controller. List it in `auth.oidc.clusterAudiences`, or the hub sends it no
+  sign-in tokens once this is on.
+- Two clusters with the same audience both get no token until one changes.
+  The controller's log and the hub's log name them.
+- Sign-in asks the identity provider for one scope per cluster, all in one
+  URL. With a few hundred clusters that URL can pass the limit of a proxy in
+  front of the identity provider.
 
 ### What the chart creates
 

@@ -576,6 +576,9 @@ chart's other guards.
 {{- if or (not (kindIs "string" $scope)) (not $scope) (regexMatch "[,[:space:]]" (toString $scope)) -}}
 {{- fail (printf "clusterAPIJoin.tokenAudience.scopes[%d] is %q - give one scope per entry, with no spaces or commas, e.g. audience:server:client_id:{audience}" $i (toString $scope)) -}}
 {{- end -}}
+{{- if not (contains "{audience}" $scope) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.scopes[%d] is %q - every scope must contain {audience}, so each cluster asks for its own. Put scopes that every sign-in needs in auth.oidc.scopes" $i $scope) -}}
+{{- end -}}
 {{- end -}}
 {{- if include "radar-hub.clusterAPIJoinTokenAudienceEnabled" . -}}
 {{- /* The hub can only use the audience where auth.oidc.clusterAudiences

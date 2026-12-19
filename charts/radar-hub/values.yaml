@@ -670,8 +670,9 @@ clusterAPIJoin:
     # turns "east-1" into the audience "oidc-client-east-1".
     prefix: ""
     suffix: ""
-    # Scopes the hub requests to get a cluster's token. "{audience}" is
-    # replaced with the cluster's audience. Empty = the scope Dex uses,
+    # Scopes the hub requests to get a cluster's token. Each must contain
+    # "{audience}", which is replaced with the cluster's audience, so every
+    # cluster asks for its own. Empty = the scope Dex uses,
     # ["audience:server:client_id:{audience}"].
     scopes: []
   # The controller pod. One replica; running two is not supported.

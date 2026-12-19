@@ -351,7 +351,7 @@ tests:
       clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
       clusterAPIJoin.tokenAudience.prefix: oidc-client-
       clusterAPIJoin.tokenAudience.suffix: -kube
-      clusterAPIJoin.tokenAudience.scopes: ["audience:server:client_id:{audience}", "groups"]
+      clusterAPIJoin.tokenAudience.scopes: ["audience:server:client_id:{audience}", "peer:{audience}"]
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -367,7 +367,7 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: CAPI_KEYSYNC_AUDIENCE_SCOPES
-            value: "audience:server:client_id:{audience},groups"
+            value: "audience:server:client_id:{audience},peer:{audience}"
 
   - it: passes every source when all three are set
     template: templates/cluster-api-join.yaml
@@ -799,6 +799,17 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "at '/clusterAPIJoin/tokenAudience/scopes/0'"
+
+  - it: refuses a scope every cluster would share
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      clusterAPIJoin.tokenAudience.scopes: ["audience:server:client_id:{audience}", "groups"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "scopes\\[1\\] is \"groups\" - every scope must contain \\{audience\\}"
 
   - it: refuses an annotation key that holds a space
     template: templates/secret.yaml

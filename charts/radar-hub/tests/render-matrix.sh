@@ -456,7 +456,7 @@ lacks "no version variable by default"          'name: CAPI_KEYSYNC_AUDIENCE_OBJ
 lacks "no group variable for a core resource"   'name: CAPI_KEYSYNC_AUDIENCE_OBJECT_GROUP' "${TOK[@]}" --set "$TA.fromObject.resource=configmaps" --set "$TA.fromObject.fieldPath=data.audience"
 envis "the prefix reaches the controller"       CAPI_KEYSYNC_AUDIENCE_PREFIX oidc-client- "${TOK[@]}" "${ANN[@]}" --set "$TA.prefix=oidc-client-"
 envis "the suffix reaches the controller"       CAPI_KEYSYNC_AUDIENCE_SUFFIX -kube "${TOK[@]}" "${ANN[@]}" --set "$TA.suffix=-kube"
-envis "scopes are comma joined"                 CAPI_KEYSYNC_AUDIENCE_SCOPES 'audience:server:client_id:\{audience\},groups' "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes[0]=audience:server:client_id:{audience}" --set "$TA.scopes[1]=groups"
+envis "scopes are comma joined"                 CAPI_KEYSYNC_AUDIENCE_SCOPES 'audience:server:client_id:\{audience\},peer:\{audience\}' "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes[0]=audience:server:client_id:{audience}" --set "$TA.scopes[1]=peer:{audience}"
 has   "the named resource is readable"          'resources: \["fleetclusters"\]' "${TOK[@]}" "${OBJ[@]}" --show-only templates/cluster-api-join.yaml
 has   "in its own group only"                   'apiGroups: \["fleet.example.com"\]' "${TOK[@]}" "${OBJ[@]}" --show-only templates/cluster-api-join.yaml
 has   "the same rule with allNamespaces"        'resources: \["fleetclusters"\]' "${TOK[@]}" "${OBJ[@]}" --set clusterAPIJoin.namespaces=null --set clusterAPIJoin.allNamespaces=true --show-only templates/cluster-api-join.yaml
@@ -481,6 +481,7 @@ check "prefix with no source"                   refuse "${TOK[@]}" --set "$TA.pr
 check "suffix with no source"                   refuse "${TOK[@]}" --set "$TA.suffix=-kube"
 check "scopes with no source"                   refuse "${TOK[@]}" --set "$TA.scopes={groups}"
 check "a scope with a space"                    refuse "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes[0]=openid groups"
+check "a scope every cluster would share"       refuse "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes[0]=groups"
 check "a scope with a comma"                    refuse "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes[0]=a\\,b"
 check "a wildcard resource"                     refuse "${TOK[@]}" "${OBJ[@]}" --set "$TA.fromObject.resource=*"
 check "a wildcard group"                        refuse "${TOK[@]}" "${OBJ[@]}" --set "$TA.fromObject.group=*"
