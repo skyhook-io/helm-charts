@@ -603,7 +603,7 @@ auth:
     # is picked up with no restart, though it may take a few minutes. Changing
     # caBundle restarts the Hub on upgrade.
     #
-    # Requires radar-hub 1.19.0 or later, with image.hub.tag set to a plain
+    # Requires radar-hub 1.18.1 or later, with image.hub.tag set to a plain
     # version number.
     caBundle: ""
     caBundleExistingConfigMap: ""

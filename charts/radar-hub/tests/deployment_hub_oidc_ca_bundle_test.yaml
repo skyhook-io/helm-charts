@@ -33,7 +33,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.caBundle: |
         -----BEGIN CERTIFICATE-----
         MIIB
@@ -54,7 +54,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.caBundle: |
         -----BEGIN CERTIFICATE-----
         MIIB
@@ -88,7 +88,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.caBundleExistingConfigMap: platform-ca
     asserts:
       - contains:
@@ -113,7 +113,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.caBundleExistingSecret: platform-ca
       auth.oidc.caBundleExistingKey: ca.pem
     asserts:
@@ -183,7 +183,7 @@ tests:
       auth.oidc.caBundleExistingConfigMap: platform-ca
     asserts:
       - failedTemplate:
-          errorMessage: auth.oidc.caBundle needs radar-hub 1.19.0 or later; image.hub.tag resolves to "1.18.0". An older Hub ignores the CA bundle and can't reach the issuer.
+          errorMessage: auth.oidc.caBundle needs radar-hub 1.18.1 or later; image.hub.tag resolves to "1.18.0". An older Hub ignores the CA bundle and can't reach the issuer.
 
   - it: refuses a pinned older hub image
     template: templates/secret.yaml
@@ -194,7 +194,7 @@ tests:
       image.hub.tag: "1.18.0"
     asserts:
       - failedTemplate:
-          errorMessage: auth.oidc.caBundle needs radar-hub 1.19.0 or later; image.hub.tag resolves to "1.18.0". An older Hub ignores the CA bundle and can't reach the issuer.
+          errorMessage: auth.oidc.caBundle needs radar-hub 1.18.1 or later; image.hub.tag resolves to "1.18.0". An older Hub ignores the CA bundle and can't reach the issuer.
 
   - it: refuses a hand-set pre-release of the first supported version
     template: templates/secret.yaml
@@ -202,10 +202,10 @@ tests:
       - values/oidc-base.yaml
     set:
       auth.oidc.caBundleExistingSecret: platform-ca
-      image.hub.tag: "1.19.0-rc.1"
+      image.hub.tag: "1.18.1-rc.1"
     asserts:
       - failedTemplate:
-          errorMessage: auth.oidc.caBundle needs radar-hub 1.19.0 or later; image.hub.tag resolves to "1.19.0-rc.1". An older Hub ignores the CA bundle and can't reach the issuer.
+          errorMessage: auth.oidc.caBundle needs radar-hub 1.18.1 or later; image.hub.tag resolves to "1.18.1-rc.1". An older Hub ignores the CA bundle and can't reach the issuer.
 
   - it: refuses a tag it can't read, as hub.airGapped does
     template: templates/secret.yaml
@@ -216,7 +216,7 @@ tests:
       image.hub.tag: latest
     asserts:
       - failedTemplate:
-          errorMessage: auth.oidc.caBundle needs image.hub.tag to be a plain semver version of 1.19.0 or newer, for example 1.19.0. It resolves to "latest", which this chart can't check. Tags such as a leading v, latest or a digest are refused because they can't be verified, not because they are necessarily old.
+          errorMessage: auth.oidc.caBundle needs image.hub.tag to be a plain semver version of 1.18.1 or newer, for example 1.18.1. It resolves to "latest", which this chart can't check. Tags such as a leading v, latest or a digest are refused because they can't be verified, not because they are necessarily old.
 
   - it: accepts a supported hub image
     template: templates/secret.yaml
@@ -224,7 +224,7 @@ tests:
       - values/oidc-base.yaml
     set:
       auth.oidc.caBundleExistingSecret: platform-ca
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
     asserts:
       - notFailedTemplate: {}
 
@@ -254,7 +254,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.caBundle: null
       auth.oidc.caBundleExistingConfigMap: null
       auth.oidc.caBundleExistingSecret: platform-ca
@@ -275,7 +275,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.caBundle: |
         -----BEGIN CERTIFICATE-----
         MIIB

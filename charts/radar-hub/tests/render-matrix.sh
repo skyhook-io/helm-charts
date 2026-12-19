@@ -296,7 +296,7 @@ check "googleGroups + clusterAccess=roles"      render "${GG[@]}" --set image.hu
 check "token mode without googleGroups"         render --set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set image.hub.tag=1.17.0 --set auth.oidc.clusterAccess=token --set auth.oidc.useRefreshToken=true
 
 echo "the OIDC issuer's CA bundle"
-CAO=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set image.hub.tag=1.19.0)
+CAO=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set image.hub.tag=1.18.1)
 CAPEM=$'-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----'
 envis "inline bundle sets the variable"         RADAR_HUB_OIDC_CA_FILE /etc/radar-hub/oidc-ca/ca.crt "${CAO[@]}" --set-string "auth.oidc.caBundle=$CAPEM"
 has   "inline bundle renders its ConfigMap"     'name: t-radar-hub-oidc-ca$' "${CAO[@]}" --set-string "auth.oidc.caBundle=$CAPEM"
@@ -310,10 +310,10 @@ check "inline bundle that is not PEM"           refuse "${CAO[@]}" --set auth.oi
 # Same rules as airGapped: an unreadable tag is refused, not waved through.
 CAG=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set auth.oidc.caBundleExistingConfigMap=ca)
 check "caBundle + default hub image"            refuse "${CAG[@]}"
-for tag in 1.19.0 1.19.3 2.0.0; do
+for tag in 1.18.1 1.18.3 2.0.0; do
   check "caBundle + $tag"                         render "${CAG[@]}" --set image.hub.tag="$tag"
 done
-for tag in 1.18.0 1.19.0-rc.1 v1.19.0 1.19 latest sha-abc123; do
+for tag in 1.18.0 1.18.1-rc.1 v1.18.1 1.18 latest sha-abc123; do
   check "caBundle + $tag"                         refuse "${CAG[@]}" --set image.hub.tag="$tag"
 done
 check "old hub with no caBundle"                render --set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set image.hub.tag=1.18.0
