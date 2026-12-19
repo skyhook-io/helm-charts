@@ -423,8 +423,8 @@ true
 
 {{/*
 The ServiceAccounts the hub accepts tokens from, as a list:
-clusterAPIJoin.serviceAccounts, plus the ones installRadar installs Radar as.
-With nothing listed, it is what installRadar installs when that is on, and
+clusterAPIJoin.serviceAccounts, plus the ones clusterAPIJoin.radar installs Radar as.
+With nothing listed, it is what clusterAPIJoin.radar installs when that is on, and
 radar/radar (the Radar chart's default install) when it is off.
 */}}
 {{- define "radar-hub.clusterAPIJoinServiceAccounts" -}}
@@ -447,7 +447,7 @@ Whether the chart installs Radar on the workload clusters. Returns "true" or
 "". The validation below refuses it without clusterAPIJoin.enabled.
 */}}
 {{- define "radar-hub.installRadarEnabled" -}}
-{{- if ((.Values.clusterAPIJoin | default dict).installRadar | default dict).enabled -}}
+{{- if ((.Values.clusterAPIJoin | default dict).radar | default dict).enabled -}}
 true
 {{- end -}}
 {{- end }}
@@ -463,11 +463,11 @@ Name of the HelmChartProxy objects. A group's name is appended to it.
 Name of the ServiceAccount the Radar chart creates on a workload cluster. It
 repeats the Radar chart's own rule: the release name when that contains
 "radar" (or nameOverride), else <release>-radar; fullnameOverride and
-serviceAccount.name in installRadar.values win, as they do there. The chart's
+serviceAccount.name in clusterAPIJoin.radar.values win, as they do there. The chart's
 tests render the Radar chart to check the two agree.
 */}}
 {{- define "radar-hub.installRadarServiceAccountName" -}}
-{{- $ir := (.Values.clusterAPIJoin | default dict).installRadar | default dict -}}
+{{- $ir := (.Values.clusterAPIJoin | default dict).radar | default dict -}}
 {{- $values := $ir.values | default dict -}}
 {{- $sa := $values.serviceAccount | default dict -}}
 {{- $release := $ir.releaseName | default "radar" | toString -}}
@@ -494,7 +494,7 @@ The namespace Radar is installed in on the workload clusters, for the Cluster
 objects of one watched namespace. Call with (dict "root" $ "namespace" <ns>).
 */}}
 {{- define "radar-hub.installRadarNamespace" -}}
-{{- $ir := (.root.Values.clusterAPIJoin | default dict).installRadar | default dict -}}
+{{- $ir := (.root.Values.clusterAPIJoin | default dict).radar | default dict -}}
 {{- if $ir.namespaceFromCluster -}}
 {{- .namespace -}}
 {{- else -}}
@@ -503,7 +503,7 @@ objects of one watched namespace. Call with (dict "root" $ "namespace" <ns>).
 {{- end }}
 
 {{/*
-The ServiceAccounts installRadar installs Radar as, each as
+The ServiceAccounts clusterAPIJoin.radar installs Radar as, each as
 <namespace>/<serviceaccount>, as a list.
 */}}
 {{- define "radar-hub.installRadarServiceAccounts" -}}
@@ -521,14 +521,14 @@ The ServiceAccounts installRadar installs Radar as, each as
 
 {{/*
 The certificate Radar on the workload clusters must trust to reach the hub,
-as PEM: installRadar.caBundle when set, else the certificate in the chart's
+as PEM: clusterAPIJoin.radar.caBundle when set, else the certificate in the chart's
 own web-tls Secret when that is the one hub.publicURL serves
 (web.tls.selfSigned without web.tls.existingSecret). Empty otherwise: the
 chart cannot read a certificate an Ingress, a Gateway or an existing Secret
 holds.
 */}}
 {{- define "radar-hub.installRadarCABundle" -}}
-{{- $ir := (.Values.clusterAPIJoin | default dict).installRadar | default dict -}}
+{{- $ir := (.Values.clusterAPIJoin | default dict).radar | default dict -}}
 {{- if $ir.caBundle -}}
 {{- $ir.caBundle | toString | trim -}}
 {{- else if and (include "radar-hub.webTLSIsPublic" .) (not .Values.web.tls.existingSecret) -}}
@@ -538,11 +538,11 @@ holds.
 
 {{/*
 The groups of clusters Radar is installed on, as a list of name, selector and
-version. Without installRadar.groups it is one unnamed group: clusterSelector
+version. Without clusterAPIJoin.radar.groups it is one unnamed group: clusterSelector
 and chart.version.
 */}}
 {{- define "radar-hub.installRadarGroups" -}}
-{{- $ir := (.Values.clusterAPIJoin | default dict).installRadar | default dict -}}
+{{- $ir := (.Values.clusterAPIJoin | default dict).radar | default dict -}}
 {{- $chart := $ir.chart | default dict -}}
 {{- $groups := list -}}
 {{- range $group := $ir.groups | default list -}}
@@ -555,19 +555,19 @@ and chart.version.
 {{- end }}
 
 {{/*
-Refuses an installRadar configuration that cannot work. Renders nothing.
+Refuses an clusterAPIJoin.radar configuration that cannot work. Renders nothing.
 Called from radar-hub.clusterAPIJoinValidate.
 */}}
 {{- define "radar-hub.installRadarValidate" -}}
 {{- $caj := .Values.clusterAPIJoin | default dict -}}
-{{- $ir := $caj.installRadar | default dict -}}
+{{- $ir := $caj.radar | default dict -}}
 {{- range $key := list "enabled" "namespaceFromCluster" -}}
 {{- if and (hasKey $ir $key) (not (kindIs "bool" (get $ir $key))) -}}
-{{- fail (printf "clusterAPIJoin.installRadar.%s must be true or false without quotes, got %q. With --set-string it becomes text; use --set clusterAPIJoin.installRadar.%s=true or false." $key (toString (get $ir $key)) $key) -}}
+{{- fail (printf "clusterAPIJoin.radar.%s must be true or false without quotes, got %q. With --set-string it becomes text; use --set clusterAPIJoin.radar.%s=true or false." $key (toString (get $ir $key)) $key) -}}
 {{- end -}}
 {{- end -}}
 {{- if $ir.enabled -}}
-{{- $prefix := "clusterAPIJoin.installRadar" -}}
+{{- $prefix := "clusterAPIJoin.radar" -}}
 {{- if not $caj.enabled -}}
 {{- fail (printf "%s.enabled needs clusterAPIJoin.enabled=true: Radar is installed on the clusters in clusterAPIJoin.namespaces and joins the hub through Cluster API join" $prefix) -}}
 {{- end -}}

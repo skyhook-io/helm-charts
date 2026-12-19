@@ -6,7 +6,7 @@ clusterAPIJoin:
   namespaces:
     - capi-a
     - capi-b
-  installRadar:
+  radar:
     enabled: true
     chart:
       version: 1.25.0

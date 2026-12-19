@@ -627,8 +627,8 @@ clusterAPIJoin:
   # The ServiceAccounts Radar runs as in the workload clusters, each as
   # <namespace>/<serviceaccount>. Only tokens of these are accepted. Exact
   # names, no wildcards, and never a ServiceAccount named "default".
-  # Left empty, the hub accepts what installRadar below installs Radar as when
-  # installRadar is on, and radar/radar (the Radar chart's default install)
+  # Left empty, the hub accepts what clusterAPIJoin.radar below installs Radar as when
+  # clusterAPIJoin.radar is on, and radar/radar (the Radar chart's default install)
   # when it is off. Anything listed here is accepted in addition.
   serviceAccounts: []
   # Token issuers the hub accepts, exact match. Empty keeps the hub's default,
@@ -737,7 +737,7 @@ clusterAPIJoin:
   # Turning this off, uninstalling the hub, removing a namespace from the
   # list, or a cluster no longer matching the selector removes Radar from
   # those clusters. The README has the details.
-  installRadar:
+  radar:
     enabled: false
     # Which clusters get Radar, as a Kubernetes label selector on the Cluster
     # objects (matchLabels, matchExpressions). Empty = every cluster in the

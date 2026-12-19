@@ -21,7 +21,7 @@ Cluster API join: enabled, watching {{ if .Values.clusterAPIJoin.allNamespaces }
     kubectl rollout status deploy/{{ include "radar-hub.capiKeysyncName" . }} -n {{ .Release.Namespace }}
 {{- if include "radar-hub.installRadarEnabled" . }}
   Radar is installed on the clusters there by the Cluster API Add-on Provider
-  for Helm. Turning installRadar off or uninstalling this release removes
+  for Helm. Turning clusterAPIJoin.radar off or uninstalling this release removes
   Radar from them. Progress per cluster:
     kubectl get helmreleaseproxy -n {{ first .Values.clusterAPIJoin.namespaces }}
 {{- end }}

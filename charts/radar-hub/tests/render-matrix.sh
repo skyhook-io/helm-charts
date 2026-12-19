@@ -525,8 +525,8 @@ check "a value with a quote, schema skipped"    refuse "${TOK[@]}" "${OBJ[@]}" "
 check "trusted peer values with the feature off" render "${TP[@]}"
 
 echo "Cluster API join installs Radar"
-IR=("${CAJNS[@]}" --set clusterAPIJoin.installRadar.enabled=true --set clusterAPIJoin.installRadar.chart.version=1.25.0)
-IRV=clusterAPIJoin.installRadar.values
+IR=("${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.25.0)
+IRV=clusterAPIJoin.radar.values
 hcps() { render "$@" --show-only templates/cluster-api-install-radar.yaml | grep -c '^kind: HelmChartProxy$'; }
 hcpsare() { # hcpsare <description> <count> <extra args...>
   local desc="$1" want="$2"; shift 2
@@ -536,28 +536,28 @@ hcpsare() { # hcpsare <description> <count> <extra args...>
 }
 lacks "nothing rendered when off"               'HelmChartProxy|install-radar' "${CAJNS[@]}"
 hcpsare "one object per watched namespace"      2 "${IR[@]}"
-hcpsare "one object per group and namespace"    4 "${IR[@]}" --set-json 'clusterAPIJoin.installRadar.groups=[{"name":"canary","clusterSelector":{"matchLabels":{"ring":"canary"}},"version":"1.26.0"},{"name":"rest","clusterSelector":{"matchExpressions":[{"key":"ring","operator":"NotIn","values":["canary"]}]}}]'
-check "a pre-release version"                   render "${CAJNS[@]}" --set clusterAPIJoin.installRadar.enabled=true --set clusterAPIJoin.installRadar.chart.version=1.25.0-rc.1
-check "a patch range as the version"            render "${CAJNS[@]}" --set clusterAPIJoin.installRadar.enabled=true --set clusterAPIJoin.installRadar.chart.version=1.25.x
-check "a minor range as the version"            render "${CAJNS[@]}" --set clusterAPIJoin.installRadar.enabled=true --set-string 'clusterAPIJoin.installRadar.chart.version=^1.25.0'
-check "without clusterAPIJoin.enabled"          refuse --set clusterAPIJoin.installRadar.enabled=true --set clusterAPIJoin.installRadar.chart.version=1.25.0
-check "with allNamespaces"                      refuse "${CAJALL[@]}" --set clusterAPIJoin.installRadar.enabled=true --set clusterAPIJoin.installRadar.chart.version=1.25.0
-check "without a chart version"                 refuse "${CAJNS[@]}" --set clusterAPIJoin.installRadar.enabled=true
-check "a plain http chart repository"           refuse "${IR[@]}" --set clusterAPIJoin.installRadar.chart.repoURL=http://charts.internal
+hcpsare "one object per group and namespace"    4 "${IR[@]}" --set-json 'clusterAPIJoin.radar.groups=[{"name":"canary","clusterSelector":{"matchLabels":{"ring":"canary"}},"version":"1.26.0"},{"name":"rest","clusterSelector":{"matchExpressions":[{"key":"ring","operator":"NotIn","values":["canary"]}]}}]'
+check "a pre-release version"                   render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.25.0-rc.1
+check "a patch range as the version"            render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.25.x
+check "a minor range as the version"            render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set-string 'clusterAPIJoin.radar.chart.version=^1.25.0'
+check "without clusterAPIJoin.enabled"          refuse --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.25.0
+check "with allNamespaces"                      refuse "${CAJALL[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.25.0
+check "without a chart version"                 refuse "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true
+check "a plain http chart repository"           refuse "${IR[@]}" --set clusterAPIJoin.radar.chart.repoURL=http://charts.internal
 check "an http hub address"                     refuse "${IR[@]}" --set hub.publicURL=http://hub.example.com
 check "a localhost hub address"                 refuse "${IR[@]}" --set hub.publicURL=https://localhost:8443 --set web.tls.selfSigned=true
-check "a namespace with a template in it"       refuse "${IR[@]}" --set 'clusterAPIJoin.installRadar.namespace=ns-{{ .Cluster.metadata.namespace }}'
+check "a namespace with a template in it"       refuse "${IR[@]}" --set 'clusterAPIJoin.radar.namespace=ns-{{ .Cluster.metadata.namespace }}'
 check "Radar as the default ServiceAccount"     refuse "${IR[@]}" --set $IRV.serviceAccount.create=false
-check "enabled as text"                         refuse "${CAJNS[@]}" --set-string clusterAPIJoin.installRadar.enabled=true --set clusterAPIJoin.installRadar.chart.version=1.25.0
-check "installRadar.chart.verson (typo)"        refuse "${IR[@]}" --set clusterAPIJoin.installRadar.chart.verson=1.25.0
-check "installRadar.selector (typo)"            refuse "${IR[@]}" --set clusterAPIJoin.installRadar.selector.matchLabels.a=b
-check "a selector with matchLabel (typo)"       refuse "${IR[@]}" --set clusterAPIJoin.installRadar.clusterSelector.matchLabel.a=b
-check "installRadar map absent (--reuse-values)" render "${CAJNS[@]}" --set clusterAPIJoin.installRadar=null
+check "enabled as text"                         refuse "${CAJNS[@]}" --set-string clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.25.0
+check "clusterAPIJoin.radar.chart.verson (typo)"        refuse "${IR[@]}" --set clusterAPIJoin.radar.chart.verson=1.25.0
+check "clusterAPIJoin.radar.selector (typo)"            refuse "${IR[@]}" --set clusterAPIJoin.radar.selector.matchLabels.a=b
+check "a selector with matchLabel (typo)"       refuse "${IR[@]}" --set clusterAPIJoin.radar.clusterSelector.matchLabel.a=b
+check "clusterAPIJoin.radar map absent (--reuse-values)" render "${CAJNS[@]}" --set clusterAPIJoin.radar=null
 # Helm lists kinds only after asking a cluster. --api-versions stands in for that.
 check "a cluster without the add-on provider"   refuse "${IR[@]}" --api-versions v1/ConfigMap
 check "a cluster with the add-on provider"      render "${IR[@]}" --api-versions v1/ConfigMap --api-versions addons.cluster.x-k8s.io/v1alpha1/HelmChartProxy
-envis "the hub accepts what is installed"       HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS obs/agent-radar "${IR[@]}" --set clusterAPIJoin.installRadar.namespace=obs --set clusterAPIJoin.installRadar.releaseName=agent
-envis "one account per namespace"               HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS capi-a/radar,capi-b/radar "${IR[@]}" --set clusterAPIJoin.installRadar.namespaceFromCluster=true --set-json 'clusterAPIJoin.serviceAccounts=[]'
+envis "the hub accepts what is installed"       HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS obs/agent-radar "${IR[@]}" --set clusterAPIJoin.radar.namespace=obs --set clusterAPIJoin.radar.releaseName=agent
+envis "one account per namespace"               HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS capi-a/radar,capi-b/radar "${IR[@]}" --set clusterAPIJoin.radar.namespaceFromCluster=true --set-json 'clusterAPIJoin.serviceAccounts=[]'
 envis "the hub is told the chart installs Radar"  HUB_CLUSTER_API_JOIN_INSTALLS_RADAR true "${IR[@]}"
 lacks "the hub is not told so when it is off"     'HUB_CLUSTER_API_JOIN_INSTALLS_RADAR' "${CAJNS[@]}"
 has   "the cluster name is left for the provider" "clusterName: '\{\{ \.Cluster\.metadata\.name \}\}'" "${IR[@]}"
@@ -571,7 +571,7 @@ sa_agrees() { # sa_agrees <description> <release> <radar chart args...>
   for arg in "$@"; do case "$arg" in --set) hubargs+=(--set) ;; *) hubargs+=("$IRV.$arg") ;; esac; done
   local want got
   want=$(helm template "$release" "$RADAR_CHART" -n radar "$@" --show-only templates/serviceaccount.yaml 2>/dev/null | awk '/^kind: ServiceAccount/{k=1} k && /^  name:/{print $2; exit}')
-  got=$(render "${IR[@]}" --set-json 'clusterAPIJoin.serviceAccounts=[]' --set clusterAPIJoin.installRadar.releaseName="$release" ${hubargs[@]+"${hubargs[@]}"} | grep -A1 -E '^\s+- name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS$' | awk -F'"' '/value:/{print $2}')
+  got=$(render "${IR[@]}" --set-json 'clusterAPIJoin.serviceAccounts=[]' --set clusterAPIJoin.radar.releaseName="$release" ${hubargs[@]+"${hubargs[@]}"} | grep -A1 -E '^\s+- name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS$' | awk -F'"' '/value:/{print $2}')
   if [ -n "$want" ] && [ "$got" = "radar/$want" ]; then printf '  ok    %-46s %s\n' "$desc" "$got"
   else printf '  FAIL  %-46s hub accepts %s, the Radar chart creates %s\n' "$desc" "${got:-nothing}" "${want:-nothing}"; fails=$((fails+1)); fi
 }

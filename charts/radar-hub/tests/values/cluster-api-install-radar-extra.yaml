@@ -1,6 +1,6 @@
 # Extra Radar values as an admin writes them, with add-on templates.
 clusterAPIJoin:
-  installRadar:
+  radar:
     values:
       networkPolicy:
         enabled: true

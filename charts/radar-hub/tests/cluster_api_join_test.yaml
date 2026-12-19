@@ -847,7 +847,7 @@ tests:
       - failedTemplate:
           errorPattern: "clusterAPIJoin.namespaces lists \"capi-a\" twice"
 
-  - it: accepts radar/radar when nothing is listed and installRadar is off
+  - it: accepts radar/radar when nothing is listed and clusterAPIJoin.radar is off
     template: templates/deployment-hub.yaml
     values:
       - values/required-base.yaml

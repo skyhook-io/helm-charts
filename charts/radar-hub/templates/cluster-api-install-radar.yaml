@@ -1,6 +1,6 @@
 {{/*
 Installs Radar on Cluster API workload clusters. Nothing here renders unless
-clusterAPIJoin.installRadar.enabled.
+clusterAPIJoin.radar.enabled.
 
 The chart does not install anything itself. It creates HelmChartProxy objects
 for the Cluster API Add-on Provider for Helm, which installs the Radar chart
@@ -18,12 +18,12 @@ toYaml as plain text. The other fields are not templated.
        real install on a cluster without the provider and lets `helm template`
        through. */}}
 {{- if and (.Capabilities.APIVersions.Has "v1/ConfigMap") (not (.Capabilities.APIVersions.Has "addons.cluster.x-k8s.io/v1alpha1/HelmChartProxy")) }}
-{{- fail "clusterAPIJoin.installRadar needs the Cluster API Add-on Provider for Helm on this cluster, and its HelmChartProxy kind (addons.cluster.x-k8s.io/v1alpha1) is not there. Install the provider (clusterctl init --addon helm), or set clusterAPIJoin.installRadar.enabled=false and install Radar on the clusters yourself" }}
+{{- fail "clusterAPIJoin.radar needs the Cluster API Add-on Provider for Helm on this cluster, and its HelmChartProxy kind (addons.cluster.x-k8s.io/v1alpha1) is not there. Install the provider (clusterctl init --addon helm), or set clusterAPIJoin.radar.enabled=false and install Radar on the clusters yourself" }}
 {{- end }}
 {{- $caj := .Values.clusterAPIJoin }}
-{{- $ir := $caj.installRadar }}
+{{- $ir := $caj.radar }}
 {{- $chart := $ir.chart | default dict }}
-{{- /* What the chart fills in. installRadar.values is merged over it. */}}
+{{- /* What the chart fills in. clusterAPIJoin.radar.values is merged over it. */}}
 {{- $cloud := dict "enabled" true "hubURL" .Values.hub.publicURL "clusterName" "{{ .Cluster.metadata.name }}" "enrollment" (dict "clusterToken" (dict "enabled" true)) }}
 {{- with include "radar-hub.installRadarCABundle" . }}
 {{- $_ := set $cloud "caBundle" (printf "%s\n" .) }}
