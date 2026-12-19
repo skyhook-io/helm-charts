@@ -199,7 +199,10 @@ against that list. The hub itself gets no Kubernetes permissions.
    neither.
 
 3. Install Radar in each workload cluster to join with Radar's ServiceAccount
-   token, and give it the hub's address:
+   token, and give it the hub's address. The chart can do this for you on
+   every cluster, see
+   [Installing Radar on the clusters](#installing-radar-on-the-clusters). To
+   install it yourself, use these Radar values:
 
    ```yaml
    cloud:
@@ -226,18 +229,189 @@ against that list. The hub itself gets no Kubernetes permissions.
    A new cluster, or one whose signing key changed, reaches the hub within a
    few minutes. Until then Radar's join is refused and Radar retries.
 
+### Installing Radar on the clusters
+
+Without this, someone installs Radar on each workload cluster. With it, the
+chart has the [Cluster API Add-on Provider for Helm](https://cluster-api-addon-provider-helm.sigs.k8s.io/)
+install Radar on every cluster in the watched namespaces, including clusters
+created later, already set up to join this hub.
+
+You need:
+
+- The add-on provider on the management cluster (`clusterctl init --addon helm`;
+  some platforms ship it). The chart refuses to install without it.
+- `clusterAPIJoin.namespaces`. It does not work with `allNamespaces`.
+- An `https` `hub.publicURL` that the workload clusters can reach.
+- A Radar chart version that has `cloud.enrollment.clusterToken`, in
+  `installRadar.chart.version`. The chart has no default for it yet.
+
+```yaml
+clusterAPIJoin:
+  enabled: true
+  namespaces:
+    - clusters-prod
+  installRadar:
+    enabled: true
+    chart:
+      version: <Radar chart version>
+```
+
+What happens: the chart creates one `HelmChartProxy` object in each watched
+namespace. The provider installs the Radar chart from
+`oci://ghcr.io/skyhook-io/charts` on each cluster there, as release `radar`
+in namespace `radar`, with the hub's address, the cluster's name and the
+cluster token mode filled in. The hub accepts that ServiceAccount without you
+listing it in `clusterAPIJoin.serviceAccounts`. Watch it per cluster:
+
+```sh
+kubectl get helmreleaseproxy -n clusters-prod
+```
+
+`radar/radar` stays accepted as well, because it is the default of
+`clusterAPIJoin.serviceAccounts`. If you install Radar under another namespace
+or release name and want only that one accepted, set
+`clusterAPIJoin.serviceAccounts: []`.
+
+**The hub's certificate.** Radar verifies it. With a publicly trusted
+certificate there is nothing to set. With `web.tls.selfSigned` the chart
+passes the certificate it holds, unless that is in `web.tls.existingSecret`.
+When an Ingress, a Gateway or `web.tls.existingSecret` serves a private
+certificate, the chart cannot read it: put the certificate or its CA in
+`installRadar.caBundle`.
+
+**Only some clusters.** By default every cluster in the watched namespaces
+gets Radar. To choose, give a label selector on the Cluster objects:
+
+```yaml
+installRadar:
+  clusterSelector:
+    matchLabels:
+      radar: "true"
+```
+
+Then `kubectl label cluster <name> radar=true` installs Radar on a cluster
+and removing the label uninstalls it. To leave a few clusters out instead,
+select with `matchExpressions`, e.g. `{key: radar, operator: NotIn, values: ["false"]}`.
+
+**Where Radar is installed.** `installRadar.namespace` and
+`installRadar.releaseName` set the namespace and release name on each
+workload cluster. `installRadar.namespaceFromCluster: true` installs Radar in
+the namespace named like the Cluster object's namespace on the management
+cluster, for platforms that keep a cluster's add-ons there.
+
+**Versions.** `chart.version` is the Radar chart version on every selected
+cluster. To upgrade Radar, change it and upgrade the hub release: the provider
+upgrades every selected cluster at once, with nobody approving each one.
+
+The hub's Clusters page offers no upgrade button for clusters that joined
+through Cluster API join while `installRadar` is on, because this chart
+controls their Radar version. It still says when a newer Radar exists.
+
+A range instead of an exact version makes the provider follow new releases:
+
+| `chart.version` | Installs |
+| --- | --- |
+| `1.25.0` | Exactly this version, until you change it. |
+| `1.25.x` or `~1.25.0` | The newest 1.25 patch release. |
+| `1.x` or `^1.25.0` | The newest 1.x release. |
+
+With a range, the provider checks the registry again about every ten minutes
+(its `--sync-period`). When a newer matching version is there, it upgrades
+every selected cluster in the same round, so a new release reaches the
+clusters within about a quarter of an hour. Nothing asks you first and there
+is no pause between clusters; use an exact version when you want to choose
+the moment.
+
+To try a version on a few clusters first, use groups in place of
+`clusterSelector`. Each group gets its own object and version:
+
+```yaml
+installRadar:
+  chart:
+    version: 1.25.0
+  groups:
+    - name: canary
+      clusterSelector: {matchLabels: {radar-ring: canary}}
+      version: 1.26.0
+    - name: rest
+      clusterSelector:
+        matchExpressions:
+          - {key: radar-ring, operator: NotIn, values: [canary]}
+```
+
+When the canary clusters look good, set `chart.version` to the new version and
+drop the group's own `version`. Write the selectors so that a cluster matches
+one group only: two groups would keep replacing each other's install. Going
+from `clusterSelector` to groups or back makes new objects, and Radar is
+uninstalled and installed again on some clusters.
+
+**Extra Radar values.** `installRadar.values` is merged over what the chart
+fills in (`cloud.enabled`, `cloud.hubURL`, `cloud.clusterName`,
+`cloud.enrollment.clusterToken.enabled`, `cloud.caBundle`). The provider fills
+in Go templates in these values for each cluster, from the Cluster object
+(`.Cluster`), its control plane (`.ControlPlane`) and its infrastructure
+object (`.InfraCluster`):
+
+```yaml
+installRadar:
+  values:
+    cloud:
+      clusterName: "{{ .Cluster.metadata.namespace }}-{{ .Cluster.metadata.name }}"
+    podLabels:
+      cluster-namespace: "{{ .Cluster.metadata.namespace }}"
+    podAnnotations:
+      example.com/owner: team-{{ index .Cluster.metadata.labels "team" }}
+```
+
+Write them in a values file, and quote a value that starts with `{{`. Helm
+leaves them as written. `--set` on the command line splits on the commas and
+braces. The namespace, the release name and the chart version are not
+templated by the provider.
+
+**Private or mirrored registries.** Point `chart.repoURL` (and `chart.name`)
+at your copy of the chart; `oci://` and `https://` work, plain `http://` does
+not. For a registry that needs a login, create a Secret with the credentials
+in **each watched namespace** and name it in `chart.credentialsSecret`
+(`chart.credentialsSecretKey` if the key is not `config.json`; OCI only):
+
+```sh
+kubectl create secret generic radar-chart-registry -n clusters-prod \
+  --from-file=config.json=$HOME/.docker/config.json
+```
+
+For a registry with a private certificate, name a Secret with the CA under
+`ca.crt` in `chart.caSecret`. Radar's image is a Radar value: set
+`image.repository` and `imagePullSecrets` in `installRadar.values`.
+
+**Removing Radar.** Radar is uninstalled from a cluster when:
+
+- you set `installRadar.enabled: false` and upgrade, or uninstall the hub
+  release: every cluster;
+- you take a namespace out of `clusterAPIJoin.namespaces`: the clusters there;
+- a cluster stops matching the selector.
+
+The namespace Radar was in is left behind. The cluster stays listed in the
+hub as disconnected until an owner removes it. If you emptied
+`clusterAPIJoin.serviceAccounts`, list a ServiceAccount there again when you
+turn `installRadar` off; the chart refuses an empty list. Deleting a Cluster object
+needs nothing from you.
+
+Changing `installRadar.namespace`, `releaseName`, `chart.repoURL` or
+`chart.name` uninstalls Radar and installs it again under the new one.
+
 ### Settings
 
 | Value | Default | What it does |
 | --- | --- | --- |
 | `clusterAPIJoin.namespaces` | `[]` | Namespaces that hold the Cluster objects. |
 | `clusterAPIJoin.allNamespaces` | `false` | Watch every namespace through a ClusterRole. |
-| `clusterAPIJoin.serviceAccounts` | `["radar/radar"]` | The ServiceAccounts Radar runs as in the workload clusters, as `<namespace>/<serviceaccount>`. Only their tokens are accepted. No wildcards, and never a ServiceAccount named `default`. If you install Radar under another namespace or name, list it here. |
+| `clusterAPIJoin.serviceAccounts` | `["radar/radar"]` | The ServiceAccounts Radar runs as in the workload clusters, as `<namespace>/<serviceaccount>`. Only their tokens are accepted. No wildcards, and never a ServiceAccount named `default`. If you install Radar yourself under another namespace or name, list it here. What `installRadar` installs is accepted without listing it. |
 | `clusterAPIJoin.issuers` | `[]` | Token issuers the hub accepts. Empty keeps the hub's default, `https://kubernetes.default.svc.cluster.local`, which kubeadm clusters use. |
 | `clusterAPIJoin.organization` | `""` | Id of the organization these clusters join. Required only on a hub with several organizations. |
 | `clusterAPIJoin.approval` | `auto` | `auto`: a new cluster joins right away. `manual`: an owner approves each one. |
 | `clusterAPIJoin.trustByDefault` | `false` | Whether a cluster that joins this way starts out trusted. |
 | `clusterAPIJoin.tokenAudience.*` | off | Gives each cluster its own sign-in token. See below. |
+| `clusterAPIJoin.installRadar.*` | off | Installs Radar on the clusters. See [Installing Radar on the clusters](#installing-radar-on-the-clusters). |
 | `clusterAPIJoin.controller.*` | | Resources, pod annotations, node selector, tolerations and affinity of the controller pod. |
 | `clusterAPIJoin.networkPolicy.*` | on | See below. |
 
@@ -400,11 +574,12 @@ NetworkPolicy. The Role lets the controller create ConfigMaps, read and write
 only `<fullname>-cluster-api-join`, and read only its own Deployment.
 Kubernetes cannot limit creating to one name. In each watched namespace: a
 Role and RoleBinding that let the controller `get`, `list` and `watch` Secrets
-and Cluster API `clusters`, and the resource named in `tokenAudience.fromObject`
-when one is set. With `allNamespaces` that is one ClusterRole and
-ClusterRoleBinding instead. With `tokenAudience.trustedPeer` set: one more Role and
-RoleBinding, in that namespace, for `get`, `list`, `watch` and `patch` on that
-resource.
+and Cluster API `clusters`, and the resource named in
+`tokenAudience.fromObject` when one is set, and with `installRadar` one
+`HelmChartProxy` (one per group when groups are set). With `allNamespaces`
+that is one ClusterRole and ClusterRoleBinding instead. With
+`tokenAudience.trustedPeer` set: one more Role and RoleBinding, in that
+namespace, for `get`, `list`, `watch` and `patch` on that resource.
 
 The controller runs as one replica. Running two is not supported.
 
