@@ -7,7 +7,7 @@ hub:
   cookiePassword: "test-cookie-password-32-bytes-minimum-aaaa"
 image:
   hub:
-    tag: "1.19.0"
+    tag: "1.18.1"
 auth:
   oidc:
     issuer: "https://idp.test.example"

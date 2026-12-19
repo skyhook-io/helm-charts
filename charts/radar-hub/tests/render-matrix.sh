@@ -435,7 +435,7 @@ has   "API server ports without the key"        'port: 6443' "${REUSE[@]}" --sho
 
 echo "Cluster API join token audience"
 # Per-cluster ID tokens need token mode on a hub that has them.
-TOK=("${CAJNS[@]}" --set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set auth.oidc.clusterAccess=token --set auth.oidc.useRefreshToken=true --set image.hub.tag=1.19.0)
+TOK=("${CAJNS[@]}" --set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set auth.oidc.clusterAccess=token --set auth.oidc.useRefreshToken=true --set image.hub.tag=1.18.1)
 TA=clusterAPIJoin.tokenAudience
 ANN=(--set "$TA.clusterAnnotation=fleet.example.com/oidc-client-id")
 OBJ=(--set "$TA.fromObject.group=fleet.example.com" --set "$TA.fromObject.resource=fleetclusters" --set "$TA.fromObject.fieldPath=status.oidcClient.name")

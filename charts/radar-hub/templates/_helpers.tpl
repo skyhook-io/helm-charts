@@ -645,11 +645,11 @@ chart's other guards.
 {{- end -}}
 {{- $taTag := default .Chart.AppVersion .Values.image.hub.tag | toString -}}
 {{- if not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+([-+].*)?$" $taTag) -}}
-{{- fail (printf "clusterAPIJoin.tokenAudience needs image.hub.tag to be a plain semver version of 1.19.0 or newer, for example 1.19.0. It resolves to %q, which this chart can't check. Tags such as a leading v, latest or a digest are refused because they can't be verified, not because they are necessarily old." $taTag) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience needs image.hub.tag to be a plain semver version of 1.18.1 or newer, for example 1.18.1. It resolves to %q, which this chart can't check. Tags such as a leading v, latest or a digest are refused because they can't be verified, not because they are necessarily old." $taTag) -}}
 {{- end -}}
-{{- $taMinimum := ternary ">=1.19.0-0" ">=1.19.0" (eq $taTag .Chart.AppVersion) -}}
+{{- $taMinimum := ternary ">=1.18.1-0" ">=1.18.1" (eq $taTag .Chart.AppVersion) -}}
 {{- if not (semverCompare $taMinimum $taTag) -}}
-{{- fail (printf "clusterAPIJoin.tokenAudience needs radar-hub 1.19.0 or later; image.hub.tag resolves to %q. An older Hub has no per-cluster ID tokens and sends every cluster the same token." $taTag) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience needs radar-hub 1.18.1 or later; image.hub.tag resolves to %q. An older Hub has no per-cluster ID tokens and sends every cluster the same token." $taTag) -}}
 {{- end -}}
 {{- else -}}
 {{- range $key := list "prefix" "suffix" "scopes" -}}

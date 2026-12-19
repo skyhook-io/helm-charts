@@ -724,7 +724,7 @@ tests:
       image.hub.tag: "1.18.0"
     asserts:
       - failedTemplate:
-          errorPattern: "clusterAPIJoin.tokenAudience needs radar-hub 1.19.0 or later"
+          errorPattern: "clusterAPIJoin.tokenAudience needs radar-hub 1.18.1 or later"
 
   - it: refuses a source on a hub tag the chart cannot check
     template: templates/secret.yaml
