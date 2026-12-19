@@ -64,6 +64,21 @@ tests:
       - failedTemplate:
           errorPattern: "clusterAudiences needs auth.oidc.clusterToken=id_token"
 
+  - it: refuses the list together with the MCP token exchange
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.clusterAccess: token
+      image.hub.tag: "1.18.1"
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.tokenExchange.strategy: rfc8693
+      auth.oidc.clusterAudiences:
+        cl_a: {audience: kube-a, scopes: ["audience:server:client_id:kube-a"]}
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAudiences can't be used with auth.oidc.mcpOAuth.tokenExchange"
+
   - it: refuses a hub too old to read the list
     template: templates/secret.yaml
     values:
