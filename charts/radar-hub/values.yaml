@@ -673,7 +673,7 @@ clusterAPIJoin:
     # Scopes the hub requests to get a cluster's token. Each must contain
     # "{audience}", which is replaced with the cluster's audience, so every
     # cluster asks for its own. Empty = the scope Dex uses,
-    # ["audience:server:client_id:{audience}"].
+    # ["audience:server:client_id:{audience}"]. 8 at most.
     scopes: []
     # Optional: let the controller add this hub's client to the list of
     # trusted peers on each cluster's sign-in client, so nobody edits those

@@ -280,7 +280,7 @@ clusterAPIJoin:
 | `tokenAudience.fromObject.resource` | `""` | Its plural, lower-case resource name. Needs `fieldPath`. |
 | `tokenAudience.fromObject.fieldPath` | `""` | Dot path to a string field, such as `status.oidcClient.name`. Field names only, no list indexes. |
 | `tokenAudience.prefix`, `tokenAudience.suffix` | `""` | Text put before and after the value read. With `prefix: oidc-client-`, the value `east-1` becomes the audience `oidc-client-east-1`. |
-| `tokenAudience.scopes` | `[]` | Scopes the hub requests to get a cluster's token. Each must contain `{audience}`, which is replaced with the cluster's audience. Empty uses the scope Dex expects, `audience:server:client_id:{audience}`. |
+| `tokenAudience.scopes` | `[]` | Scopes the hub requests to get a cluster's token. Each must contain `{audience}`, which is replaced with the cluster's audience. Empty uses the scope Dex expects, `audience:server:client_id:{audience}`. 8 at most, and each at most 512 characters with the audience in it; a cluster whose scope comes out longer gets no audience. |
 
 With `fromObject.resource` set, the controller also gets `get`, `list` and
 `watch` on that one resource in that one API group, in the namespaces it

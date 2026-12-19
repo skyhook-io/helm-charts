@@ -572,6 +572,11 @@ chart's other guards.
 {{- if not (regexMatch "^([A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*)?$" $objFieldPath) -}}
 {{- fail (printf "clusterAPIJoin.tokenAudience.fromObject.fieldPath is %q - give field names joined by dots, e.g. status.oidcClient.name; list indexes are not supported" $objFieldPath) -}}
 {{- end -}}
+{{- /* The hub takes 8 scopes at most for one cluster and refuses the
+       whole inventory beyond that. */ -}}
+{{- if gt (len ($ta.scopes | default list)) 8 -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.scopes has %d entries - the hub takes 8 at most for one cluster. Remove some" (len $ta.scopes)) -}}
+{{- end -}}
 {{- range $i, $scope := ($ta.scopes | default list) -}}
 {{- if or (not (kindIs "string" $scope)) (not $scope) (regexMatch "[,[:space:]]" (toString $scope)) -}}
 {{- fail (printf "clusterAPIJoin.tokenAudience.scopes[%d] is %q - give one scope per entry, with no spaces or commas, e.g. audience:server:client_id:{audience}" $i (toString $scope)) -}}

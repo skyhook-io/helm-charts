@@ -489,6 +489,9 @@ check "a field path with a list index"          refuse "${TOK[@]}" "${OBJ[@]}" -
 check "tokenAudience.clusterAnotation (typo)"   refuse "${TOK[@]}" --set "$TA.clusterAnotation=x"
 # The same refusals from the templates when the schema is skipped.
 check "a scope with a space, schema skipped"    refuse "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes[0]=openid groups" --skip-schema-validation
+check "nine scopes"                             refuse "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes={s0:\{audience\},s1:\{audience\},s2:\{audience\},s3:\{audience\},s4:\{audience\},s5:\{audience\},s6:\{audience\},s7:\{audience\},s8:\{audience\}}"
+check "nine scopes, schema skipped"             refuse "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes={s0:\{audience\},s1:\{audience\},s2:\{audience\},s3:\{audience\},s4:\{audience\},s5:\{audience\},s6:\{audience\},s7:\{audience\},s8:\{audience\}}" --skip-schema-validation
+check "eight scopes"                            render "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes={s0:\{audience\},s1:\{audience\},s2:\{audience\},s3:\{audience\},s4:\{audience\},s5:\{audience\},s6:\{audience\},s7:\{audience\}}"
 check "a scope with a comma, schema skipped"    refuse "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes[0]=a\\,b" --skip-schema-validation
 check "an empty scope, schema skipped"          refuse "${TOK[@]}" "${ANN[@]}" --set-string "$TA.scopes[0]=" --skip-schema-validation
 check "an annotation with a space, schema skipped" refuse "${TOK[@]}" --set "$TA.clusterAnnotation=a b" --skip-schema-validation

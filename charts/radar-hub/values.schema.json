@@ -664,7 +664,8 @@
             },
             "scopes": {
               "type": "array",
-              "description": "Scopes the hub requests for a cluster's token. {audience} is replaced. Empty = audience:server:client_id:{audience}.",
+              "description": "Scopes the hub requests for a cluster's token, 8 at most. {audience} is replaced. Empty = audience:server:client_id:{audience}.",
+              "maxItems": 8,
               "items": {
                 "type": "string",
                 "pattern": "^[^\\s,]+$"
