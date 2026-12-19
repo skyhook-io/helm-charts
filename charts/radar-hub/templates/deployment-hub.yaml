@@ -621,7 +621,10 @@ spec:
         {{- end }}
         {{- if include "radar-hub.oidcCABundle" . }}
         {{- $oidc := .Values.auth.oidc }}
-        {{- /* Whatever the source and key, the hub reads one path. */}}
+        {{- /* Whatever the source and key, the hub reads one path. It reads
+               the file again on every call to the issuer, so a rotated
+               ConfigMap or Secret is trusted once the kubelet updates the
+               mounted file, with no restart. */}}
         - name: oidc-ca
           {{- if $oidc.caBundleExistingSecret }}
           secret:
