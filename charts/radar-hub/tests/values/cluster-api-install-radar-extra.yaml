@@ -1,0 +1,16 @@
+# Extra Radar values as an admin writes them, with add-on templates.
+clusterAPIJoin:
+  installRadar:
+    values:
+      networkPolicy:
+        enabled: true
+      cloud:
+        clusterName: "{{ .Cluster.metadata.namespace }}-{{ .Cluster.metadata.name }}"
+        defaultRbac:
+          create: false
+        enrollment:
+          clusterToken:
+            expirationSeconds: 900
+      auth:
+        userTokenServer:
+          url: https://proxy.{{ .Cluster.metadata.namespace }}.svc:443

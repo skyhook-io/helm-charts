@@ -1,0 +1,623 @@
+suite: Cluster API join installs Radar
+templates:
+  - templates/cluster-api-install-radar.yaml
+  - templates/deployment-hub.yaml
+  - templates/secret.yaml
+release:
+  name: rel
+  namespace: hub-ns
+tests:
+  # ---- off ---------------------------------------------------------------
+  - it: renders nothing when Cluster API join is off
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders nothing when Cluster API join is on and installRadar is off
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders nothing when the installRadar map is absent (--reuse-values from an older release)
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.installRadar: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # ---- on, defaults ------------------------------------------------------
+  - it: creates one add-on object in each watched namespace
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind:
+          of: HelmChartProxy
+      - isAPIVersion:
+          of: addons.cluster.x-k8s.io/v1alpha1
+      - equal:
+          path: metadata.name
+          value: rel-radar-hub-install-radar
+      - equal:
+          path: metadata.namespace
+          value: capi-a
+        documentIndex: 0
+      - equal:
+          path: metadata.namespace
+          value: capi-b
+        documentIndex: 1
+
+  - it: installs the public Radar chart as release radar in namespace radar on every cluster
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    asserts:
+      - equal:
+          path: spec
+          value:
+            clusterSelector: {}
+            repoURL: oci://ghcr.io/skyhook-io/charts
+            chartName: radar
+            version: 1.25.0
+            namespace: radar
+            releaseName: radar
+            valuesTemplate: |
+              cloud:
+                clusterName: '{{ .Cluster.metadata.name }}'
+                enabled: true
+                enrollment:
+                  clusterToken:
+                    enabled: true
+                hubURL: https://radar.test.example
+
+  - it: keeps the provider's default reconcile strategy, so disabling removes Radar
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    asserts:
+      - notExists:
+          path: spec.reconcileStrategy
+      - notExists:
+          path: metadata.annotations
+
+  # ---- the hub's certificate ---------------------------------------------
+  - it: passes no certificate when the chart holds none
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    asserts:
+      - notMatchRegex:
+          path: spec.valuesTemplate
+          pattern: caBundle
+
+  - it: passes installRadar.caBundle to Radar
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 1
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.installRadar.caBundle: |
+        -----BEGIN CERTIFICATE-----
+        Zm9v
+        -----END CERTIFICATE-----
+    asserts:
+      - matchRegex:
+          path: spec.valuesTemplate
+          pattern: "(?m)^  caBundle: \\|\\n    -----BEGIN CERTIFICATE-----\\n    Zm9v\\n    -----END CERTIFICATE-----\\n  clusterName"
+
+  - it: passes the certificate from web.tls.certificate when the web pod serves hub.publicURL
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      web.tls.selfSigned: true
+      web.tls.certificate: |
+        -----BEGIN CERTIFICATE-----
+        d2Vi
+        -----END CERTIFICATE-----
+      web.tls.privateKey: |
+        -----BEGIN PRIVATE KEY-----
+        a2V5
+        -----END PRIVATE KEY-----
+    asserts:
+      - matchRegex:
+          path: spec.valuesTemplate
+          pattern: "(?m)^    d2Vi$"
+      - notMatchRegex:
+          path: spec.valuesTemplate
+          pattern: PRIVATE KEY|a2V5
+
+  - it: does not pass the web pod's certificate when an Ingress serves hub.publicURL
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      web.tls.inCluster: true
+      web.tls.certificate: |
+        -----BEGIN CERTIFICATE-----
+        d2Vi
+        -----END CERTIFICATE-----
+      web.tls.privateKey: |
+        -----BEGIN PRIVATE KEY-----
+        a2V5
+        -----END PRIVATE KEY-----
+    asserts:
+      - notMatchRegex:
+          path: spec.valuesTemplate
+          pattern: caBundle
+
+  - it: passes no certificate it cannot read when web.tls.existingSecret holds it
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      web.tls.selfSigned: true
+      web.tls.existingSecret: my-tls
+    asserts:
+      - notMatchRegex:
+          path: spec.valuesTemplate
+          pattern: caBundle
+
+  - it: prefers installRadar.caBundle over the web pod's certificate
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      web.tls.selfSigned: true
+      web.tls.certificate: "-----BEGIN CERTIFICATE-----\nd2Vi\n-----END CERTIFICATE-----\n"
+      web.tls.privateKey: "-----BEGIN PRIVATE KEY-----\na2V5\n-----END PRIVATE KEY-----\n"
+      clusterAPIJoin.installRadar.caBundle: "-----BEGIN CERTIFICATE-----\nb3du\n-----END CERTIFICATE-----\n"
+    asserts:
+      - matchRegex:
+          path: spec.valuesTemplate
+          pattern: "(?m)^    b3du$"
+      - notMatchRegex:
+          path: spec.valuesTemplate
+          pattern: d2Vi
+
+  # ---- extra Radar values ------------------------------------------------
+  - it: merges installRadar.values over what the chart fills in and leaves add-on templates as written
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+      - values/cluster-api-install-radar-extra.yaml
+    asserts:
+      - equal:
+          path: spec.valuesTemplate
+          value: |
+            auth:
+              userTokenServer:
+                url: https://proxy.{{ .Cluster.metadata.namespace }}.svc:443
+            cloud:
+              clusterName: '{{ .Cluster.metadata.namespace }}-{{ .Cluster.metadata.name }}'
+              defaultRbac:
+                create: false
+              enabled: true
+              enrollment:
+                clusterToken:
+                  enabled: true
+                  expirationSeconds: 900
+              hubURL: https://radar.test.example
+            networkPolicy:
+              enabled: true
+
+  # ---- the hub's in-app Radar upgrade ------------------------------------
+  - it: tells the hub that the chart installs Radar, so it offers no in-app upgrade
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_INSTALLS_RADAR
+            value: "true"
+
+  - it: does not tell the hub so when Radar is installed by hand
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_INSTALLS_RADAR
+          any: true
+
+  # ---- where Radar is installed, and the accounts the hub accepts ---------
+  - it: accepts radar/radar by default, the account the default install runs as
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: radar/radar
+
+  - it: accepts the account of another release name and namespace without listing it
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.installRadar.namespace: observability
+      clusterAPIJoin.installRadar.releaseName: agent
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: radar/radar,observability/agent-radar
+
+  - it: accepts only what it installs when serviceAccounts is emptied
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.serviceAccounts: []
+      clusterAPIJoin.installRadar.releaseName: radar-agent
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: radar/radar-agent
+
+  - it: keeps accounts listed by hand next to the ones it installs
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.serviceAccounts: [legacy/radar-old]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: legacy/radar-old,radar/radar
+
+  - it: installs in the namespace named like each watched namespace with namespaceFromCluster
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.installRadar.namespaceFromCluster: true
+    asserts:
+      - equal:
+          path: spec.namespace
+          value: capi-a
+        documentIndex: 0
+      - equal:
+          path: spec.namespace
+          value: capi-b
+        documentIndex: 1
+
+  - it: accepts one account per watched namespace with namespaceFromCluster
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.serviceAccounts: []
+      clusterAPIJoin.installRadar.namespaceFromCluster: true
+      clusterAPIJoin.installRadar.releaseName: radar-agent
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: capi-a/radar-agent,capi-b/radar-agent
+
+  - it: follows fullnameOverride and serviceAccount.name in installRadar.values
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.serviceAccounts: []
+      clusterAPIJoin.installRadar.values.fullnameOverride: viewer
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: radar/viewer
+
+  - it: refuses Radar running as the default ServiceAccount
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.installRadar.values.serviceAccount.create: false
+    asserts:
+      - failedTemplate:
+          errorPattern: 'is "radar/default" - the "default" ServiceAccount is refused'
+
+  - it: refuses a ServiceAccount name the add-on provider fills in per cluster
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.installRadar.values.serviceAccount.name: "radar-{{ .Cluster.metadata.name }}"
+    asserts:
+      - failedTemplate:
+          errorPattern: "The hub accepts exact ServiceAccount names only"
+
+  # ---- which clusters ----------------------------------------------------
+  - it: passes the cluster selector to the add-on object
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.installRadar.clusterSelector:
+        matchLabels:
+          radar: "on"
+        matchExpressions:
+          - key: env
+            operator: In
+            values: [prod, staging]
+    asserts:
+      - equal:
+          path: spec.clusterSelector
+          value:
+            matchLabels:
+              radar: "on"
+            matchExpressions:
+              - key: env
+                operator: In
+                values: [prod, staging]
+
+  - it: creates one add-on object per group and namespace, each with its version
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.installRadar.groups:
+        - name: canary
+          clusterSelector: {matchLabels: {ring: canary}}
+          version: 1.26.0
+        - name: rest
+          clusterSelector: {matchExpressions: [{key: ring, operator: NotIn, values: [canary]}]}
+    asserts:
+      - hasDocuments:
+          count: 4
+      - equal:
+          path: metadata.name
+          value: rel-radar-hub-install-radar-canary
+        documentIndex: 0
+      - equal:
+          path: spec.version
+          value: 1.26.0
+        documentIndex: 0
+      - equal:
+          path: spec.clusterSelector
+          value: {matchLabels: {ring: canary}}
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: rel-radar-hub-install-radar-rest
+        documentIndex: 1
+      - equal:
+          path: spec.version
+          value: 1.25.0
+        documentIndex: 1
+      - equal:
+          path: metadata.namespace
+          value: capi-b
+        documentIndex: 3
+
+  - it: refuses groups next to a top-level selector
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.installRadar.clusterSelector: {matchLabels: {a: b}}
+      clusterAPIJoin.installRadar.groups: [{name: canary, version: 1.26.0}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterSelector and clusterAPIJoin.installRadar.groups are both set"
+
+  - it: refuses two groups with one name, which would be one object
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.installRadar.groups: [{name: canary}, {name: canary}]
+    asserts:
+      - failedTemplate:
+          errorPattern: 'groups names "canary" twice'
+
+  # ---- private registries ------------------------------------------------
+  - it: sets no credentials or registry CA by default
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    asserts:
+      - notExists:
+          path: spec.credentials
+      - notExists:
+          path: spec.tlsConfig
+
+  - it: points the provider at the registry credentials and CA Secrets
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.installRadar.chart.repoURL: oci://registry.internal/mirror
+      clusterAPIJoin.installRadar.chart.credentialsSecret: registry-login
+      clusterAPIJoin.installRadar.chart.caSecret: registry-ca
+    asserts:
+      - equal:
+          path: spec.repoURL
+          value: oci://registry.internal/mirror
+      - equal:
+          path: spec.credentials
+          value:
+            secret:
+              name: registry-login
+      - equal:
+          path: spec.tlsConfig
+          value:
+            caSecret:
+              name: registry-ca
+
+  # ---- configurations that cannot work -----------------------------------
+  - it: refuses installRadar without Cluster API join
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.installRadar.enabled: true
+      clusterAPIJoin.installRadar.chart.version: 1.25.0
+    asserts:
+      - failedTemplate:
+          errorPattern: "installRadar.enabled needs clusterAPIJoin.enabled=true"
+
+  - it: refuses installRadar with allNamespaces
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.installRadar.enabled: true
+      clusterAPIJoin.installRadar.chart.version: 1.25.0
+    asserts:
+      - failedTemplate:
+          errorPattern: "can't be used with clusterAPIJoin.allNamespaces=true"
+
+  - it: refuses a hub address the workload clusters cannot dial
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      hub.publicURL: https://localhost:8443
+      web.tls.selfSigned: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs hub.publicURL to be an https address the workload clusters can reach"
+
+  - it: refuses a plain http hub address, which Radar will not join
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      hub.publicURL: http://hub.example.com
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs hub.publicURL to be an https address"
+
+  - it: refuses to install without a Radar chart version
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.installRadar.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "installRadar.chart.version is empty"
+
+  - it: passes a version range to the add-on provider as written
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.installRadar.chart.version: 1.25.x
+    asserts:
+      - equal:
+          path: spec.version
+          value: 1.25.x
+
+  - it: refuses a plain http chart repository, which the add-on provider rejects
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.installRadar.chart.repoURL: http://charts.internal
+    asserts:
+      - failedTemplate:
+          errorPattern: "chart.repoURL is \"http://charts.internal\""
+
+  - it: refuses a templated namespace, which the provider would not fill in
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.installRadar.namespace: "{{ .Cluster.metadata.namespace }}"
+    asserts:
+      - failedTemplate:
+          errorPattern: "set clusterAPIJoin.installRadar.namespaceFromCluster=true"
+
+  - it: refuses a real install on a cluster without the add-on provider
+    template: templates/cluster-api-install-radar.yaml
+    capabilities:
+      apiVersions:
+        - v1/ConfigMap
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs the Cluster API Add-on Provider for Helm on this cluster"
+
+  - it: renders on a cluster that has the add-on provider
+    template: templates/cluster-api-install-radar.yaml
+    capabilities:
+      apiVersions:
+        - v1/ConfigMap
+        - addons.cluster.x-k8s.io/v1alpha1/HelmChartProxy
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    asserts:
+      - hasDocuments:
+          count: 2

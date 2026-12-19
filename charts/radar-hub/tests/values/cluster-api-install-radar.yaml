@@ -1,0 +1,12 @@
+image:
+  hub:
+    tag: "1.18.1"
+clusterAPIJoin:
+  enabled: true
+  namespaces:
+    - capi-a
+    - capi-b
+  installRadar:
+    enabled: true
+    chart:
+      version: 1.25.0
