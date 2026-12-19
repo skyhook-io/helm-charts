@@ -74,7 +74,7 @@ tests:
             clusterSelector: {}
             repoURL: oci://ghcr.io/skyhook-io/charts
             chartName: radar
-            version: 1.25.0
+            version: 1.24.2
             namespace: radar
             releaseName: radar
             valuesTemplate: |
@@ -437,7 +437,7 @@ tests:
         documentIndex: 1
       - equal:
           path: spec.version
-          value: 1.25.0
+          value: 1.24.2
         documentIndex: 1
       - equal:
           path: metadata.namespace
@@ -510,7 +510,7 @@ tests:
       - values/required-base.yaml
     set:
       clusterAPIJoin.radar.enabled: true
-      clusterAPIJoin.radar.chart.version: 1.25.0
+      clusterAPIJoin.radar.chart.version: 1.24.2
     asserts:
       - failedTemplate:
           errorPattern: "clusterAPIJoin.radar.enabled needs clusterAPIJoin.enabled=true"
@@ -523,7 +523,7 @@ tests:
       clusterAPIJoin.enabled: true
       clusterAPIJoin.allNamespaces: true
       clusterAPIJoin.radar.enabled: true
-      clusterAPIJoin.radar.chart.version: 1.25.0
+      clusterAPIJoin.radar.chart.version: 1.24.2
     asserts:
       - failedTemplate:
           errorPattern: "can't be used with clusterAPIJoin.allNamespaces=true"
@@ -568,11 +568,11 @@ tests:
       - values/required-base.yaml
       - values/cluster-api-install-radar.yaml
     set:
-      clusterAPIJoin.radar.chart.version: 1.25.x
+      clusterAPIJoin.radar.chart.version: 1.24.x
     asserts:
       - equal:
           path: spec.version
-          value: 1.25.x
+          value: 1.24.x
 
   - it: refuses a plain http chart repository, which the add-on provider rejects
     template: templates/secret.yaml

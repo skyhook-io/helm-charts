@@ -525,7 +525,7 @@ check "a value with a quote, schema skipped"    refuse "${TOK[@]}" "${OBJ[@]}" "
 check "trusted peer values with the feature off" render "${TP[@]}"
 
 echo "Cluster API join installs Radar"
-IR=("${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.25.0)
+IR=("${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.2)
 IRV=clusterAPIJoin.radar.values
 hcps() { render "$@" --show-only templates/cluster-api-install-radar.yaml | grep -c '^kind: HelmChartProxy$'; }
 hcpsare() { # hcpsare <description> <count> <extra args...>
@@ -537,19 +537,19 @@ hcpsare() { # hcpsare <description> <count> <extra args...>
 lacks "nothing rendered when off"               'HelmChartProxy|install-radar' "${CAJNS[@]}"
 hcpsare "one object per watched namespace"      2 "${IR[@]}"
 hcpsare "one object per group and namespace"    4 "${IR[@]}" --set-json 'clusterAPIJoin.radar.groups=[{"name":"canary","clusterSelector":{"matchLabels":{"ring":"canary"}},"version":"1.26.0"},{"name":"rest","clusterSelector":{"matchExpressions":[{"key":"ring","operator":"NotIn","values":["canary"]}]}}]'
-check "a pre-release version"                   render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.25.0-rc.1
-check "a patch range as the version"            render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.25.x
-check "a minor range as the version"            render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set-string 'clusterAPIJoin.radar.chart.version=^1.25.0'
-check "without clusterAPIJoin.enabled"          refuse --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.25.0
-check "with allNamespaces"                      refuse "${CAJALL[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.25.0
+check "a pre-release version"                   render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.2-rc.1
+check "a patch range as the version"            render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.x
+check "a minor range as the version"            render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set-string 'clusterAPIJoin.radar.chart.version=^1.24.2'
+check "without clusterAPIJoin.enabled"          refuse --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.2
+check "with allNamespaces"                      refuse "${CAJALL[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.2
 check "without a chart version"                 refuse "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true
 check "a plain http chart repository"           refuse "${IR[@]}" --set clusterAPIJoin.radar.chart.repoURL=http://charts.internal
 check "an http hub address"                     refuse "${IR[@]}" --set hub.publicURL=http://hub.example.com
 check "a localhost hub address"                 refuse "${IR[@]}" --set hub.publicURL=https://localhost:8443 --set web.tls.selfSigned=true
 check "a namespace with a template in it"       refuse "${IR[@]}" --set 'clusterAPIJoin.radar.namespace=ns-{{ .Cluster.metadata.namespace }}'
 check "Radar as the default ServiceAccount"     refuse "${IR[@]}" --set $IRV.serviceAccount.create=false
-check "enabled as text"                         refuse "${CAJNS[@]}" --set-string clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.25.0
-check "clusterAPIJoin.radar.chart.verson (typo)"        refuse "${IR[@]}" --set clusterAPIJoin.radar.chart.verson=1.25.0
+check "enabled as text"                         refuse "${CAJNS[@]}" --set-string clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.2
+check "clusterAPIJoin.radar.chart.verson (typo)"        refuse "${IR[@]}" --set clusterAPIJoin.radar.chart.verson=1.24.2
 check "clusterAPIJoin.radar.selector (typo)"            refuse "${IR[@]}" --set clusterAPIJoin.radar.selector.matchLabels.a=b
 check "a selector with matchLabel (typo)"       refuse "${IR[@]}" --set clusterAPIJoin.radar.clusterSelector.matchLabel.a=b
 check "clusterAPIJoin.radar map absent (--reuse-values)" render "${CAJNS[@]}" --set clusterAPIJoin.radar=null

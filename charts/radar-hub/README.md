@@ -311,9 +311,9 @@ A range instead of an exact version makes the provider follow new releases:
 
 | `chart.version` | Installs |
 | --- | --- |
-| `1.25.0` | Exactly this version, until you change it. |
-| `1.25.x` or `~1.25.0` | The newest 1.25 patch release. |
-| `1.x` or `^1.25.0` | The newest 1.x release. |
+| `1.24.2` | Exactly this version, until you change it. |
+| `1.24.x` or `~1.24.2` | The newest 1.24 patch release. |
+| `1.x` or `^1.24.2` | The newest 1.x release. |
 
 With a range, the provider upgrades every selected cluster on its own once a
 matching release is out, all in the same round. It looks for new releases on
@@ -327,7 +327,7 @@ To try a version on a few clusters first, use groups in place of
 ```yaml
 radar:
   chart:
-    version: 1.25.0
+    version: 1.24.2
   groups:
     - name: canary
       clusterSelector: {matchLabels: {radar-ring: canary}}
