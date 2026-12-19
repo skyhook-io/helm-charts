@@ -295,6 +295,75 @@ check "googleGroups + clusterAccess=idp"        render "${GG[@]}" --set image.hu
 check "googleGroups + clusterAccess=roles"      render "${GG[@]}" --set image.hub.tag=1.17.0 --set auth.oidc.clusterAccess=roles
 check "token mode without googleGroups"         render --set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set image.hub.tag=1.17.0 --set auth.oidc.clusterAccess=token --set auth.oidc.useRefreshToken=true
 
+echo "the OIDC issuer's CA bundle"
+CAO=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set image.hub.tag=1.18.1)
+CAPEM=$'-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----'
+envis "inline bundle sets the variable"         RADAR_HUB_OIDC_CA_FILE /etc/radar-hub/oidc-ca/ca.crt "${CAO[@]}" --set-string "auth.oidc.caBundle=$CAPEM"
+has   "inline bundle renders its ConfigMap"     'name: t-radar-hub-oidc-ca$' "${CAO[@]}" --set-string "auth.oidc.caBundle=$CAPEM"
+envis "existing ConfigMap sets the variable"    RADAR_HUB_OIDC_CA_FILE /etc/radar-hub/oidc-ca/ca.crt "${CAO[@]}" --set auth.oidc.caBundleExistingConfigMap=ca
+envis "existing Secret sets the variable"       RADAR_HUB_OIDC_CA_FILE /etc/radar-hub/oidc-ca/ca.crt "${CAO[@]}" --set auth.oidc.caBundleExistingSecret=ca
+has   "existing Secret is mounted"              'secretName: "ca"' "${CAO[@]}" --set auth.oidc.caBundleExistingSecret=ca
+lacks "no bundle, no variable"                  'name: RADAR_HUB_OIDC_CA_FILE' "${CAO[@]}"
+check "two bundle sources"                      refuse "${CAO[@]}" --set auth.oidc.caBundleExistingConfigMap=a --set auth.oidc.caBundleExistingSecret=b
+check "bundle without an issuer"                refuse --set auth.oidc.caBundleExistingConfigMap=a
+check "inline bundle that is not PEM"           refuse "${CAO[@]}" --set auth.oidc.caBundle=nope
+# Same rules as airGapped: an unreadable tag is refused, not waved through.
+CAG=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set auth.oidc.caBundleExistingConfigMap=ca)
+check "caBundle + default hub image"            refuse "${CAG[@]}"
+for tag in 1.18.1 1.18.3 2.0.0; do
+  check "caBundle + $tag"                         render "${CAG[@]}" --set image.hub.tag="$tag"
+done
+for tag in 1.18.0 1.18.1-rc.1 v1.18.1 1.18 latest sha-abc123; do
+  check "caBundle + $tag"                         refuse "${CAG[@]}" --set image.hub.tag="$tag"
+done
+check "old hub with no caBundle"                render --set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set image.hub.tag=1.18.0
+# helm upgrade --reuse-values keeps the release's old chart values, which have
+# none of the caBundle keys, so they are nil rather than "". Render with the
+# last chart released before them as the base and check the Secret's own key
+# is mounted.
+reuse=$(mktemp -d)
+if git show radar-hub-1.18.0:charts/radar-hub/values.yaml > "$reuse/old-values.yaml" 2>/dev/null; then
+  cp -R . "$reuse/chart" && cp "$reuse/old-values.yaml" "$reuse/chart/values.yaml"
+  if helm template t "$reuse/chart" "${BASE[@]}" "${CAO[@]}" --set auth.oidc.caBundleExistingSecret=ca --set auth.oidc.caBundleExistingKey=tls.crt 2>&1 \
+      | grep -A3 'secretName: "ca"' | grep -q 'key: "tls.crt"'; then
+    printf '  ok    %-46s %s\n' "reuse-values: existing Secret, custom key" "mounts tls.crt"
+  else
+    printf '  FAIL  %-46s %s\n' "reuse-values: existing Secret, custom key" "does not mount key tls.crt"; fails=$((fails+1))
+  fi
+else
+  printf '  FAIL  %-46s %s\n' "reuse-values: existing Secret, custom key" "tag radar-hub-1.18.0 not found (fetch tags)"; fails=$((fails+1))
+fi
+rm -rf "${reuse:?}"
+
+echo "allowed groups need a hub that reads them and groups to read"
+AG=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set "auth.oidc.allowedGroups={radar-users}")
+check "allowedGroups + hub 1.18.1"              render "${AG[@]}" --set image.hub.tag=1.18.1
+check "allowedGroups + hub 1.18.0"              refuse "${AG[@]}" --set image.hub.tag=1.18.0
+check "allowedGroups + hub 1.18.1-rc.1"         refuse "${AG[@]}" --set image.hub.tag=1.18.1-rc.1
+check "allowedGroups + non-semver hub tag"      refuse "${AG[@]}" --set image.hub.tag=main-abc123
+check "allowedGroups + latest"                  refuse "${AG[@]}" --set image.hub.tag=latest
+check "allowedGroups + v1.18.1"                 refuse "${AG[@]}" --set image.hub.tag=v1.18.1
+check "allowedGroups + hub 1.20.0"              render "${AG[@]}" --set image.hub.tag=1.20.0
+check "latest without allowedGroups"            render --set image.hub.tag=latest
+check "allowedGroups + empty groupsClaim"       refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set auth.oidc.groupsClaim=
+check "allowedGroups without OIDC"              refuse --set "auth.oidc.allowedGroups={radar-users}" --set image.hub.tag=1.18.1
+check "allowedGroups + Google, no googleGroups" refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set auth.oidc.issuer=https://accounts.google.com
+check "allowedGroups + Google + googleGroups"   render "${AG[@]}" --set image.hub.tag=1.18.1 --set auth.oidc.issuer=https://accounts.google.com --set auth.oidc.googleGroups=true
+check "allowedGroups with a comma in a name"    refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=CN=a\\,OU=b"
+check "allowedGroups with a blank name"         refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=   "
+check "allowedGroups valid + blank name"        refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups={radar-users, }"
+check "allowedGroups blank, schema skipped"     refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=   " --skip-schema-validation
+check "allowedGroups comma, schema skipped"     refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=CN=a\\,OU=b" --skip-schema-validation
+check "allowedGroups null entry, schema skipped" refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=null" --skip-schema-validation
+check "allowedGroups number, schema skipped"    refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=42" --skip-schema-validation
+check "allowedGroups false, schema skipped"     refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set auth.oidc.allowedGroups=false --skip-schema-validation
+check "allowedGroups 0, schema skipped"         refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set auth.oidc.allowedGroups=0 --skip-schema-validation
+check "allowedGroups \"\", schema skipped"        refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set-string auth.oidc.allowedGroups= --skip-schema-validation
+# Not on top of AG: helm merges a map into the list AG already set.
+check "allowedGroups {}, schema skipped"        refuse --set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set image.hub.tag=1.18.1 --set-json 'auth.oidc.allowedGroups={}' --skip-schema-validation
+check "allowedGroups a string, schema skipped"  refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set-string auth.oidc.allowedGroups=radar-users --skip-schema-validation
+check "allowedGroups with a space in a name"    render "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=Platform Admins"
+
 echo "web certificate"
 has   "selfSigned renders the TLS Secret"       'name: t-radar-hub-web-tls' "${SS[@]}"
 has   "the Secret is type kubernetes.io/tls"    'type: kubernetes.io/tls' "${SS[@]}"

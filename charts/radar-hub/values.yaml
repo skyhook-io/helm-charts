@@ -596,6 +596,27 @@ auth:
     clientSecret: ""
     clientSecretExistingSecret: ""   # Secret with key `client-secret`.
     callbackURL: ""      # <hub.publicURL>/api/auth/oidc/callback, path included
+    # CA certificates to trust for an OIDC issuer whose certificate is signed by
+    # a private CA. The system roots stay trusted. Set ONE of:
+    #   caBundle                  -> the PEM inline. Stored in a ConfigMap, since
+    #                                it is a public certificate.
+    #   caBundleExistingConfigMap -> a ConfigMap in this release's namespace
+    #   caBundleExistingSecret    -> a Secret in this release's namespace
+    # caBundleExistingKey is the key holding the PEM in that ConfigMap or Secret.
+    # Empty = ca.crt.
+    #
+    # Certificates only (BEGIN CERTIFICATE), one or more. The Hub won't start if
+    # it can't read the file or the file holds anything else. A CA rotated in an
+    # existing ConfigMap or Secret (for example by cert-manager or trust-manager)
+    # is picked up with no restart, though it may take a few minutes. Changing
+    # caBundle restarts the Hub on upgrade.
+    #
+    # Requires radar-hub 1.18.1 or later, with image.hub.tag set to a plain
+    # version number.
+    caBundle: ""
+    caBundleExistingConfigMap: ""
+    caBundleExistingSecret: ""
+    caBundleExistingKey: ""
     # Role given to new OIDC users on first sign-in (owner | member | viewer).
     # Roles are managed in the hub by an owner afterwards; they are not synced
     # from IdP groups.
@@ -692,6 +713,35 @@ auth:
     # Requires radar-hub 1.17.0 or later. The chart refuses to render it with an
     # older image.hub.tag, which would ignore it and send no group subjects.
     googleGroups: false
+    # Only members of these IdP groups may sign in. Empty (the default) lets in
+    # everyone your IdP signs in. Use it when your IdP can't limit which of its
+    # users may use this client.
+    #
+    #   allowedGroups:
+    #     - radar-users
+    #     - platform-admins
+    #
+    # Groups are read from groupsClaim, or from Google with googleGroups, so set
+    # those too. Names must match exactly as your IdP sends them (Google group
+    # emails ignore case). A name with a comma can't be listed.
+    #
+    # Someone in none of these groups is sent back to the sign-in page and gets
+    # no account. Existing members, owners included, lose access once they
+    # leave every group. Sessions opened before you set the list are checked
+    # too. Without useRefreshToken, people sign in again each time their ID
+    # token expires, about every hour with most providers.
+    #
+    # MCP clients that sign in with OAuth need the groups claim in their access
+    # tokens, not only in ID tokens. Configure that in your IdP, or MCP OAuth is
+    # refused.
+    #
+    # Not checked: break-glass sign-in (your way back in if the list is wrong)
+    # and personal access tokens. To cut someone off, remove them on the Hub's
+    # Members page, not only at the IdP.
+    #
+    # Requires radar-hub 1.18.1 or later, with image.hub.tag set to a plain
+    # version number.
+    allowedGroups: []
     # Keep the IdP refresh token on the session and refresh the ID token before
     # it expires. IdP groups then stay current for the whole session, and a
     # user the IdP rejects on refresh is signed out. Without a refresh token, a

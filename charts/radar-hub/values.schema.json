@@ -569,6 +569,18 @@
             "callbackURL": {
               "type": "string"
             },
+            "caBundle": {
+              "type": "string"
+            },
+            "caBundleExistingConfigMap": {
+              "type": "string"
+            },
+            "caBundleExistingSecret": {
+              "type": "string"
+            },
+            "caBundleExistingKey": {
+              "type": "string"
+            },
             "defaultRole": {
               "type": "string",
               "enum": [
@@ -591,6 +603,14 @@
             },
             "googleGroups": {
               "type": "boolean"
+            },
+            "allowedGroups": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^,]*[^,\\s][^,]*$"
+              }
             },
             "clusterAccess": {
               "type": "string",

@@ -1,0 +1,17 @@
+{{- /*
+The OIDC issuer's CA certificates given inline (auth.oidc.caBundle). The hub
+mounts them and reads RADAR_HUB_OIDC_CA_FILE, again whenever it changes. A
+ConfigMap, not the chart Secret: these are public certificates.
+*/ -}}
+{{- if and (include "radar-hub.oidcCABundle" .) .Values.auth.oidc.caBundle }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "radar-hub.oidcCAName" . }}
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: hub
+data:
+  ca.crt: |
+    {{- .Values.auth.oidc.caBundle | trim | nindent 4 }}
+{{- end }}

@@ -387,3 +387,14 @@ any whitespace removed, so a value pasted from `base64` with line breaks works.
 {{- define "radar-hub.brandingName" -}}
 {{- printf "%s-branding" (include "radar-hub.fullname" .) | trunc 63 | trimSuffix "-" }}
 {{- end }}
+
+{{- /* The OIDC issuer's CA bundle (auth.oidc.caBundle*), mounted into the hub
+       and named by RADAR_HUB_OIDC_CA_FILE. Only with OIDC on. */}}
+{{- define "radar-hub.oidcCABundle" -}}
+{{- $o := .Values.auth.oidc -}}
+{{- if and $o.issuer (or $o.caBundle $o.caBundleExistingConfigMap $o.caBundleExistingSecret) -}}true{{- end -}}
+{{- end }}
+
+{{- define "radar-hub.oidcCAName" -}}
+{{- printf "%s-oidc-ca" (include "radar-hub.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- end }}
