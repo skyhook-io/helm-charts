@@ -424,21 +424,20 @@ true
 {{/*
 The ServiceAccounts the hub accepts tokens from, as a list:
 clusterAPIJoin.serviceAccounts, plus the ones installRadar installs Radar as.
-Falls back to radar/radar only when the key is absent (--reuse-values from an
-older release); a list that ends up empty is refused by the validation below.
+With nothing listed, it is what installRadar installs when that is on, and
+radar/radar (the Radar chart's default install) when it is off.
 */}}
 {{- define "radar-hub.clusterAPIJoinServiceAccounts" -}}
 {{- $caj := .Values.clusterAPIJoin | default dict -}}
-{{- $accounts := list "radar/radar" -}}
-{{- if hasKey $caj "serviceAccounts" -}}
-{{- $accounts = $caj.serviceAccounts | default list -}}
-{{- end -}}
+{{- $accounts := $caj.serviceAccounts | default list -}}
 {{- if include "radar-hub.installRadarEnabled" . -}}
 {{- range $sa := include "radar-hub.installRadarServiceAccounts" . | fromJsonArray -}}
 {{- if not (has $sa $accounts) -}}
 {{- $accounts = append $accounts $sa -}}
 {{- end -}}
 {{- end -}}
+{{- else if not $accounts -}}
+{{- $accounts = list "radar/radar" -}}
 {{- end -}}
 {{- toJson $accounts -}}
 {{- end }}
@@ -703,9 +702,6 @@ chart's other guards.
 {{- end -}}
 {{- include "radar-hub.installRadarValidate" . -}}
 {{- $serviceAccounts := include "radar-hub.clusterAPIJoinServiceAccounts" . | fromJsonArray -}}
-{{- if not $serviceAccounts -}}
-{{- fail "clusterAPIJoin.serviceAccounts is empty, so no cluster could join - list the ServiceAccount Radar runs as in the workload clusters, as <namespace>/<serviceaccount>, e.g. radar/radar" -}}
-{{- end -}}
 {{- range $i, $sa := $serviceAccounts -}}
 {{- if not (kindIs "string" $sa) -}}
 {{- fail (printf "clusterAPIJoin.serviceAccounts[%d] must be <namespace>/<serviceaccount>, e.g. radar/radar, got %v" $i $sa) -}}

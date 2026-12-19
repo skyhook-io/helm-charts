@@ -266,7 +266,7 @@ tests:
             name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
             value: radar/radar
 
-  - it: accepts the account of another release name and namespace without listing it
+  - it: accepts only the account it installs, under another release name and namespace
     template: templates/deployment-hub.yaml
     values:
       - values/required-base.yaml
@@ -279,15 +279,14 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
-            value: radar/radar,observability/agent-radar
+            value: observability/agent-radar
 
-  - it: accepts only what it installs when serviceAccounts is emptied
+  - it: drops radar/radar when it installs Radar under another name
     template: templates/deployment-hub.yaml
     values:
       - values/required-base.yaml
       - values/cluster-api-install-radar.yaml
     set:
-      clusterAPIJoin.serviceAccounts: []
       clusterAPIJoin.installRadar.releaseName: radar-agent
     asserts:
       - contains:

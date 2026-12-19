@@ -381,7 +381,7 @@ check "on with nowhere to watch"                refuse "${CAJ[@]}"
 check "namespaces and allNamespaces together"   refuse "${CAJNS[@]}" --set clusterAPIJoin.allNamespaces=true
 check "a blank namespace"                       refuse "${CAJ[@]}" --set 'clusterAPIJoin.namespaces={capi-a,}'
 check "a duplicate namespace"                   refuse "${CAJ[@]}" --set 'clusterAPIJoin.namespaces={capi-a,capi-a}'
-check "no ServiceAccounts"                      refuse "${CAJNS[@]}" --set 'clusterAPIJoin.serviceAccounts={}'
+envis "radar/radar when none are listed"        HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS radar/radar "${CAJNS[@]}" --set-json 'clusterAPIJoin.serviceAccounts=[]'
 check "ServiceAccount without a namespace"      refuse "${CAJNS[@]}" --set 'clusterAPIJoin.serviceAccounts={radar}'
 check "wildcard ServiceAccount"                 refuse "${CAJNS[@]}" --set 'clusterAPIJoin.serviceAccounts={radar/*}'
 check "the default ServiceAccount"              refuse "${CAJNS[@]}" --set 'clusterAPIJoin.serviceAccounts={radar/default}'
@@ -556,7 +556,7 @@ check "installRadar map absent (--reuse-values)" render "${CAJNS[@]}" --set clus
 # Helm lists kinds only after asking a cluster. --api-versions stands in for that.
 check "a cluster without the add-on provider"   refuse "${IR[@]}" --api-versions v1/ConfigMap
 check "a cluster with the add-on provider"      render "${IR[@]}" --api-versions v1/ConfigMap --api-versions addons.cluster.x-k8s.io/v1alpha1/HelmChartProxy
-envis "the hub accepts what is installed"       HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS radar/radar,obs/agent-radar "${IR[@]}" --set clusterAPIJoin.installRadar.namespace=obs --set clusterAPIJoin.installRadar.releaseName=agent
+envis "the hub accepts what is installed"       HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS obs/agent-radar "${IR[@]}" --set clusterAPIJoin.installRadar.namespace=obs --set clusterAPIJoin.installRadar.releaseName=agent
 envis "one account per namespace"               HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS capi-a/radar,capi-b/radar "${IR[@]}" --set clusterAPIJoin.installRadar.namespaceFromCluster=true --set-json 'clusterAPIJoin.serviceAccounts=[]'
 envis "the hub is told the chart installs Radar"  HUB_CLUSTER_API_JOIN_INSTALLS_RADAR true "${IR[@]}"
 lacks "the hub is not told so when it is off"     'HUB_CLUSTER_API_JOIN_INSTALLS_RADAR' "${CAJNS[@]}"

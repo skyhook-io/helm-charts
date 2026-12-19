@@ -564,7 +564,7 @@
         },
         "serviceAccounts": {
           "type": "array",
-          "description": "ServiceAccounts Radar runs as in the workload clusters, each as <namespace>/<serviceaccount>. No wildcards, never default.",
+          "description": "Extra ServiceAccounts Radar runs as in the workload clusters, each as <namespace>/<serviceaccount>. Empty: what installRadar installs, else radar/radar. No wildcards, never default.",
           "items": {
             "type": "string"
           }

@@ -267,10 +267,10 @@ listing it in `clusterAPIJoin.serviceAccounts`. Watch it per cluster:
 kubectl get helmreleaseproxy -n clusters-prod
 ```
 
-`radar/radar` stays accepted as well, because it is the default of
-`clusterAPIJoin.serviceAccounts`. If you install Radar under another namespace
-or release name and want only that one accepted, set
-`clusterAPIJoin.serviceAccounts: []`.
+Only that ServiceAccount is accepted. It follows the install settings: change
+the namespace, the release name or the ServiceAccount name in
+`installRadar.values`, upgrade the hub, and the new one is accepted instead.
+To accept another install too, list it in `clusterAPIJoin.serviceAccounts`.
 
 **The hub's certificate.** Radar verifies it. With a publicly trusted
 certificate there is nothing to set. With `web.tls.selfSigned` the chart
@@ -391,9 +391,9 @@ For a registry with a private certificate, name a Secret with the CA under
 - a cluster stops matching the selector.
 
 The namespace Radar was in is left behind. The cluster stays listed in the
-hub as disconnected until an owner removes it. If you emptied
-`clusterAPIJoin.serviceAccounts`, list a ServiceAccount there again when you
-turn `installRadar` off; the chart refuses an empty list. Deleting a Cluster object
+hub as disconnected until an owner removes it. With `installRadar` off and
+nothing listed in `clusterAPIJoin.serviceAccounts`, the hub accepts
+`radar/radar` again. Deleting a Cluster object
 needs nothing from you.
 
 Changing `installRadar.namespace`, `releaseName`, `chart.repoURL` or
@@ -405,7 +405,7 @@ Changing `installRadar.namespace`, `releaseName`, `chart.repoURL` or
 | --- | --- | --- |
 | `clusterAPIJoin.namespaces` | `[]` | Namespaces that hold the Cluster objects. |
 | `clusterAPIJoin.allNamespaces` | `false` | Watch every namespace through a ClusterRole. |
-| `clusterAPIJoin.serviceAccounts` | `["radar/radar"]` | The ServiceAccounts Radar runs as in the workload clusters, as `<namespace>/<serviceaccount>`. Only their tokens are accepted. No wildcards, and never a ServiceAccount named `default`. If you install Radar yourself under another namespace or name, list it here. What `installRadar` installs is accepted without listing it. |
+| `clusterAPIJoin.serviceAccounts` | `[]` | Extra ServiceAccounts Radar runs as in the workload clusters, as `<namespace>/<serviceaccount>`. Only accepted ServiceAccounts' tokens join. Left empty: what `installRadar` installs when it is on, `radar/radar` (the Radar chart's default install) when it is off. No wildcards, and never a ServiceAccount named `default`. If you install Radar yourself under another namespace or name, list it here. |
 | `clusterAPIJoin.issuers` | `[]` | Token issuers the hub accepts. Empty keeps the hub's default, `https://kubernetes.default.svc.cluster.local`, which kubeadm clusters use. |
 | `clusterAPIJoin.organization` | `""` | Id of the organization these clusters join. Required only on a hub with several organizations. |
 | `clusterAPIJoin.approval` | `auto` | `auto`: a new cluster joins right away. `manual`: an owner approves each one. |
