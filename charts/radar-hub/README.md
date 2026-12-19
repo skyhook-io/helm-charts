@@ -302,7 +302,9 @@ upgrades every selected cluster at once, with nobody approving each one.
 
 The hub's Clusters page offers no upgrade button for clusters that joined
 through Cluster API join while `clusterAPIJoin.radar` is on, because this chart
-controls their Radar version. It still says when a newer Radar exists.
+controls their Radar version. It still says when a newer Radar exists. Radar on
+those clusters is installed with `disableSelfUpgrade: true`, so it refuses an
+upgrade request too.
 
 A range instead of an exact version makes the provider follow new releases:
 
@@ -320,7 +322,8 @@ use an exact version when you want to choose the moment.
 
 **Extra Radar values.** `clusterAPIJoin.radar.values` is merged over what the chart
 fills in (`cloud.enabled`, `cloud.hubURL`,
-`cloud.enrollment.serviceAccountToken.enabled`, `cloud.caBundle`). The hub
+`cloud.enrollment.serviceAccountToken.enabled`, `cloud.caBundle`, and
+`disableSelfUpgrade: true` so Radar never upgrades itself). The hub
 names each cluster after its Cluster object, so the chart refuses
 `cloud.clusterName`, `cloud.clusterNamePrefix` and `cloud.clusterNameSuffix`
 here. The provider fills

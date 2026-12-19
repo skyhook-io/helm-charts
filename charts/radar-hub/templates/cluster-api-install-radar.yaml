@@ -30,7 +30,9 @@ toYaml as plain text. The other fields are not templated.
 {{- with include "radar-hub.installRadarCABundle" . }}
 {{- $_ := set $cloud "caBundle" (printf "%s\n" .) }}
 {{- end }}
-{{- $values := mergeOverwrite (dict "cloud" $cloud) (deepCopy ($ir.values | default dict)) }}
+{{- /* The hub's settings own Radar's version on these clusters, so Radar
+       never upgrades itself. */}}
+{{- $values := mergeOverwrite (dict "cloud" $cloud "disableSelfUpgrade" true) (deepCopy ($ir.values | default dict)) }}
 {{- range $ns := $caj.namespaces }}
 ---
 apiVersion: addons.cluster.x-k8s.io/v1alpha1

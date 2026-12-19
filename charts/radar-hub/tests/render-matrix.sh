@@ -560,6 +560,7 @@ envis "the hub accepts what is installed"       HUB_CLUSTER_API_JOIN_SERVICE_ACC
 envis "one account per namespace"               HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS capi-a/radar,capi-b/radar "${IR[@]}" --set clusterAPIJoin.radar.namespaceFromCluster=true --set-json 'clusterAPIJoin.serviceAccounts=[]'
 envis "the hub is told the chart installs Radar"  HUB_CLUSTER_API_JOIN_INSTALLS_RADAR true "${IR[@]}"
 lacks "the hub is not told so when it is off"     'HUB_CLUSTER_API_JOIN_INSTALLS_RADAR' "${CAJNS[@]}"
+has   "Radar's self-upgrade is off"             '^    disableSelfUpgrade: true$' "${IR[@]}"
 lacks "no cluster name is passed"               'clusterName' "${IR[@]}" --show-only templates/cluster-api-install-radar.yaml
 check "a cluster name in the Radar values"      refuse "${IR[@]}" --set clusterAPIJoin.radar.values.cloud.clusterName=prod-1
 has   "the hub address reaches Radar"           '^      hubURL: https://x.example$' "${IR[@]}"

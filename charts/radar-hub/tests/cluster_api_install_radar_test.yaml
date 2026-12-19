@@ -84,6 +84,7 @@ tests:
                   serviceAccountToken:
                     enabled: true
                 hubURL: https://radar.test.example
+              disableSelfUpgrade: true
 
   - it: keeps the provider's default reconcile strategy, so disabling removes Radar
     template: templates/cluster-api-install-radar.yaml
@@ -223,6 +224,7 @@ tests:
                   enabled: true
                   expirationSeconds: 900
               hubURL: https://radar.test.example
+            disableSelfUpgrade: true
             networkPolicy:
               enabled: true
 
