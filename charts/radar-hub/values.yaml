@@ -581,7 +581,7 @@ enrollment:
 # For a hub that runs on a Cluster API management cluster. Radar in each
 # workload cluster joins with its own short-lived ServiceAccount token, so no
 # enrollment key is handed out. On the Radar chart, set
-# cloud.enrollment.clusterToken.enabled=true and cloud.hubURL.
+# cloud.enrollment.serviceAccountToken.enabled=true and cloud.hubURL.
 #
 # Needs radar-hub 1.18.1 or later. The chart refuses an older image.hub.tag.
 #

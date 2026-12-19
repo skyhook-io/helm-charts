@@ -198,15 +198,15 @@ against that list. The hub itself gets no Kubernetes permissions.
    Set exactly one of the two. The chart refuses to install with both or with
    neither.
 
-3. Install Radar in each workload cluster with the cluster token mode and the
-   hub's address:
+3. Install Radar in each workload cluster to join with Radar's ServiceAccount
+   token, and give it the hub's address:
 
    ```yaml
    cloud:
      enabled: true
      hubURL: https://hub.example.com
      enrollment:
-       clusterToken:
+       serviceAccountToken:
          enabled: true
    ```
 
