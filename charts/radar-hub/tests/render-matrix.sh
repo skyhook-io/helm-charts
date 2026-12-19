@@ -433,6 +433,75 @@ envis "not trusted without the key"             HUB_CLUSTER_API_JOIN_TRUST_BY_DE
 kindsare "NetworkPolicy on without the key"     'Deployment=1 NetworkPolicy=1 Role=3 RoleBinding=3 ServiceAccount=1' "${REUSE[@]}"
 has   "API server ports without the key"        'port: 6443' "${REUSE[@]}" --show-only templates/cluster-api-join.yaml
 
+echo "Cluster API join token audience"
+# Per-cluster ID tokens need token mode on a hub that has them.
+TOK=("${CAJNS[@]}" --set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set auth.oidc.clusterAccess=token --set auth.oidc.useRefreshToken=true --set image.hub.tag=1.19.0)
+TA=clusterAPIJoin.tokenAudience
+ANN=(--set "$TA.clusterAnnotation=fleet.example.com/oidc-client-id")
+OBJ=(--set "$TA.fromObject.group=fleet.example.com" --set "$TA.fromObject.resource=fleetclusters" --set "$TA.fromObject.fieldPath=status.oidcClient.name")
+check "an annotation"                           render "${TOK[@]}" "${ANN[@]}"
+check "a label"                                 render "${TOK[@]}" --set "$TA.clusterLabel=fleet.example.com/oidc-client"
+check "a field of another object"               render "${TOK[@]}" "${OBJ[@]}"
+check "every source, prefix, suffix and scopes" render "${TOK[@]}" "${ANN[@]}" "${OBJ[@]}" --set "$TA.clusterLabel=l" --set "$TA.prefix=oidc-client-" --set "$TA.suffix=-kube" --set "$TA.scopes[0]=audience:server:client_id:{audience}"
+check "next to auth.oidc.clusterAudiences"      render "${TOK[@]}" "${ANN[@]}" --set auth.oidc.clusterAudiences.c1.audience=kube-a --set 'auth.oidc.clusterAudiences.c1.scopes={audience:server:client_id:kube-a}'
+envis "the hub is told to use the audiences"    RADAR_HUB_OIDC_CLUSTER_AUDIENCES_FROM_CLUSTER_API true "${TOK[@]}" "${ANN[@]}"
+lacks "the hub is not told without a source"    'CLUSTER_AUDIENCES_FROM_CLUSTER_API|CAPI_KEYSYNC_AUDIENCE' "${TOK[@]}"
+envis "the annotation reaches the controller"   CAPI_KEYSYNC_AUDIENCE_CLUSTER_ANNOTATION fleet.example.com/oidc-client-id "${TOK[@]}" "${ANN[@]}"
+envis "the label reaches the controller"        CAPI_KEYSYNC_AUDIENCE_CLUSTER_LABEL fleet.example.com/oidc-client "${TOK[@]}" --set "$TA.clusterLabel=fleet.example.com/oidc-client"
+envis "the group reaches the controller"        CAPI_KEYSYNC_AUDIENCE_OBJECT_GROUP fleet.example.com "${TOK[@]}" "${OBJ[@]}"
+envis "the resource reaches the controller"     CAPI_KEYSYNC_AUDIENCE_OBJECT_RESOURCE fleetclusters "${TOK[@]}" "${OBJ[@]}"
+envis "the field path reaches the controller"   CAPI_KEYSYNC_AUDIENCE_OBJECT_FIELD_PATH status.oidcClient.name "${TOK[@]}" "${OBJ[@]}"
+envis "the version reaches the controller"      CAPI_KEYSYNC_AUDIENCE_OBJECT_VERSION v1beta1 "${TOK[@]}" "${OBJ[@]}" --set "$TA.fromObject.version=v1beta1"
+lacks "no version variable by default"          'name: CAPI_KEYSYNC_AUDIENCE_OBJECT_VERSION' "${TOK[@]}" "${OBJ[@]}"
+lacks "no group variable for a core resource"   'name: CAPI_KEYSYNC_AUDIENCE_OBJECT_GROUP' "${TOK[@]}" --set "$TA.fromObject.resource=configmaps" --set "$TA.fromObject.fieldPath=data.audience"
+envis "the prefix reaches the controller"       CAPI_KEYSYNC_AUDIENCE_PREFIX oidc-client- "${TOK[@]}" "${ANN[@]}" --set "$TA.prefix=oidc-client-"
+envis "the suffix reaches the controller"       CAPI_KEYSYNC_AUDIENCE_SUFFIX -kube "${TOK[@]}" "${ANN[@]}" --set "$TA.suffix=-kube"
+envis "scopes are comma joined"                 CAPI_KEYSYNC_AUDIENCE_SCOPES 'audience:server:client_id:\{audience\},groups' "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes[0]=audience:server:client_id:{audience}" --set "$TA.scopes[1]=groups"
+has   "the named resource is readable"          'resources: \["fleetclusters"\]' "${TOK[@]}" "${OBJ[@]}" --show-only templates/cluster-api-join.yaml
+has   "in its own group only"                   'apiGroups: \["fleet.example.com"\]' "${TOK[@]}" "${OBJ[@]}" --show-only templates/cluster-api-join.yaml
+has   "the same rule with allNamespaces"        'resources: \["fleetclusters"\]' "${TOK[@]}" "${OBJ[@]}" --set clusterAPIJoin.namespaces=null --set clusterAPIJoin.allNamespaces=true --show-only templates/cluster-api-join.yaml
+lacks "no extra rule for an annotation"         'fleetclusters|fleet.example.com"' "${TOK[@]}" "${ANN[@]}" --show-only templates/cluster-api-join.yaml
+lacks "still no wildcard"                      '"\*"' "${TOK[@]}" "${OBJ[@]}" --show-only templates/cluster-api-join.yaml
+creates=$(render "${TOK[@]}" "${OBJ[@]}" --show-only templates/cluster-api-join.yaml | grep -c '"create"|"delete"' -E)
+if [ "$creates" = 2 ]; then printf '  ok    %-46s %s\n' "no create or delete beyond the ConfigMap's" "$creates"
+else printf '  FAIL  %-46s %s rules grant create or delete, want 2\n' "no create or delete beyond the ConfigMap's" "$creates"; fails=$((fails+1)); fi
+kindsare "no new objects"                       'Deployment=1 NetworkPolicy=1 Role=3 RoleBinding=3 ServiceAccount=1' "${TOK[@]}" "${ANN[@]}" "${OBJ[@]}"
+check "group without a resource"                refuse "${TOK[@]}" --set "$TA.fromObject.group=fleet.example.com"
+check "version without a resource"              refuse "${TOK[@]}" --set "$TA.fromObject.version=v1"
+check "field path without a resource"           refuse "${TOK[@]}" --set "$TA.fromObject.fieldPath=status.name"
+check "resource without a field path"           refuse "${TOK[@]}" --set "$TA.fromObject.resource=fleetclusters"
+check "a source outside token mode"             refuse "${CAJNS[@]}" "${ANN[@]}"
+check "a source with clusterAccess=idp"         refuse "${TOK[@]}" "${ANN[@]}" --set auth.oidc.clusterAccess=idp --set auth.oidc.groupsClaim=groups
+check "a source with the access token relayed"  refuse "${TOK[@]}" "${ANN[@]}" --set auth.oidc.clusterToken=access_token --set auth.oidc.clusterTokenAudience=api
+check "a source with the MCP token exchange"    refuse "${TOK[@]}" "${ANN[@]}" --set auth.oidc.mcpOAuth.enabled=true --set auth.oidc.mcpOAuth.tokenExchange.strategy=rfc8693
+check "the MCP token exchange without a source" render "${TOK[@]}" --set auth.oidc.mcpOAuth.enabled=true --set auth.oidc.mcpOAuth.tokenExchange.strategy=rfc8693
+check "a source on hub 1.18.0"                  refuse "${TOK[@]}" "${ANN[@]}" --set image.hub.tag=1.18.0
+check "a source on hub latest"                  refuse "${TOK[@]}" "${ANN[@]}" --set image.hub.tag=latest
+check "prefix with no source"                   refuse "${TOK[@]}" --set "$TA.prefix=oidc-client-"
+check "suffix with no source"                   refuse "${TOK[@]}" --set "$TA.suffix=-kube"
+check "scopes with no source"                   refuse "${TOK[@]}" --set "$TA.scopes={groups}"
+check "a scope with a space"                    refuse "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes[0]=openid groups"
+check "a scope with a comma"                    refuse "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes[0]=a\\,b"
+check "a wildcard resource"                     refuse "${TOK[@]}" "${OBJ[@]}" --set "$TA.fromObject.resource=*"
+check "a wildcard group"                        refuse "${TOK[@]}" "${OBJ[@]}" --set "$TA.fromObject.group=*"
+check "a field path with a list index"          refuse "${TOK[@]}" "${OBJ[@]}" --set "$TA.fromObject.fieldPath=status.clients[0].name"
+check "tokenAudience.clusterAnotation (typo)"   refuse "${TOK[@]}" --set "$TA.clusterAnotation=x"
+# The same refusals from the templates when the schema is skipped.
+check "a scope with a space, schema skipped"    refuse "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes[0]=openid groups" --skip-schema-validation
+check "a scope with a comma, schema skipped"    refuse "${TOK[@]}" "${ANN[@]}" --set "$TA.scopes[0]=a\\,b" --skip-schema-validation
+check "an empty scope, schema skipped"          refuse "${TOK[@]}" "${ANN[@]}" --set-string "$TA.scopes[0]=" --skip-schema-validation
+check "an annotation with a space, schema skipped" refuse "${TOK[@]}" --set "$TA.clusterAnnotation=a b" --skip-schema-validation
+check "a label with a comma, schema skipped"    refuse "${TOK[@]}" --set "$TA.clusterLabel=a\\,b" --skip-schema-validation
+check "a wildcard resource, schema skipped"     refuse "${TOK[@]}" "${OBJ[@]}" --set "$TA.fromObject.resource=*" --skip-schema-validation
+check "two resources in one, schema skipped"    refuse "${TOK[@]}" "${OBJ[@]}" --set "$TA.fromObject.resource=fleetclusters\\,secrets" --skip-schema-validation
+check "a wildcard group, schema skipped"        refuse "${TOK[@]}" "${OBJ[@]}" --set "$TA.fromObject.group=*" --skip-schema-validation
+check "a version with a space, schema skipped"  refuse "${TOK[@]}" "${OBJ[@]}" --set "$TA.fromObject.version=v1 v2" --skip-schema-validation
+check "a list index, schema skipped"            refuse "${TOK[@]}" "${OBJ[@]}" --set "$TA.fromObject.fieldPath=status.clients[0].name" --skip-schema-validation
+# Off: the values are ignored like the rest of clusterAPIJoin.
+check "half-set values with the feature off"    render --set "$TA.fromObject.group=fleet.example.com" --set "$TA.prefix=p"
+lacks "nothing rendered for them when off"      'CLUSTER_AUDIENCES_FROM_CLUSTER_API|CAPI_KEYSYNC|fleetclusters' "${ANN[@]}" "${OBJ[@]}"
+check "tokenAudience map absent (--reuse-values)" render "${CAJNS[@]}" --set "$TA=null"
+
 echo "web certificate"
 has   "selfSigned renders the TLS Secret"       'name: t-radar-hub-web-tls' "${SS[@]}"
 has   "the Secret is type kubernetes.io/tls"    'type: kubernetes.io/tls' "${SS[@]}"

@@ -20,6 +20,8 @@ turned off).
 {{- $name := include "radar-hub.capiKeysyncName" . }}
 {{- $configMap := include "radar-hub.clusterAPIJoinConfigMapName" . }}
 {{- $healthPort := 8081 }}
+{{- $tokenAudience := $caj.tokenAudience | default dict }}
+{{- $audienceObject := $tokenAudience.fromObject | default dict }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -75,7 +77,8 @@ subjects:
     namespace: {{ .Release.Namespace }}
 {{- if $caj.allNamespaces }}
 ---
-{{- /* Read access to Secrets and Clusters in every namespace. */}}
+{{- /* Read access to Secrets and Clusters in every namespace, and to the
+       resource the token audience is read from when one is set. */}}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -90,6 +93,12 @@ rules:
   - apiGroups: ["cluster.x-k8s.io"]
     resources: ["clusters"]
     verbs: ["get", "list", "watch"]
+  {{- if $audienceObject.resource }}
+  {{- /* The one resource the token audience is read from. */}}
+  - apiGroups: [{{ $audienceObject.group | default "" | quote }}]
+    resources: [{{ $audienceObject.resource | quote }}]
+    verbs: ["get", "list", "watch"]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -109,7 +118,8 @@ subjects:
 {{- else }}
 {{- range $ns := $caj.namespaces }}
 ---
-{{- /* Read access to Secrets and Clusters in one watched namespace. */}}
+{{- /* Read access to Secrets and Clusters in one watched namespace, and to
+       the resource the token audience is read from when one is set. */}}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -125,6 +135,12 @@ rules:
   - apiGroups: ["cluster.x-k8s.io"]
     resources: ["clusters"]
     verbs: ["get", "list", "watch"]
+  {{- if $audienceObject.resource }}
+  {{- /* The one resource the token audience is read from. */}}
+  - apiGroups: [{{ $audienceObject.group | default "" | quote }}]
+    resources: [{{ $audienceObject.resource | quote }}]
+    verbs: ["get", "list", "watch"]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -216,6 +232,43 @@ spec:
               value: {{ $name | quote }}
             - name: CAPI_KEYSYNC_HEALTH_ADDR
               value: {{ printf ":%d" $healthPort | quote }}
+            {{- /* Where to read each cluster's sign-in token audience. */}}
+            {{- with $tokenAudience.clusterAnnotation }}
+            - name: CAPI_KEYSYNC_AUDIENCE_CLUSTER_ANNOTATION
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $tokenAudience.clusterLabel }}
+            - name: CAPI_KEYSYNC_AUDIENCE_CLUSTER_LABEL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $audienceObject.group }}
+            - name: CAPI_KEYSYNC_AUDIENCE_OBJECT_GROUP
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $audienceObject.version }}
+            - name: CAPI_KEYSYNC_AUDIENCE_OBJECT_VERSION
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $audienceObject.resource }}
+            - name: CAPI_KEYSYNC_AUDIENCE_OBJECT_RESOURCE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $audienceObject.fieldPath }}
+            - name: CAPI_KEYSYNC_AUDIENCE_OBJECT_FIELD_PATH
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $tokenAudience.prefix }}
+            - name: CAPI_KEYSYNC_AUDIENCE_PREFIX
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $tokenAudience.suffix }}
+            - name: CAPI_KEYSYNC_AUDIENCE_SUFFIX
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $tokenAudience.scopes }}
+            - name: CAPI_KEYSYNC_AUDIENCE_SCOPES
+              value: {{ join "," . | quote }}
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz

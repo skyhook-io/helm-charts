@@ -489,6 +489,13 @@ spec:
             - name: HUB_CLUSTER_API_JOIN_ISSUERS
               value: {{ join "," . | quote }}
             {{- end }}
+            {{- if include "radar-hub.clusterAPIJoinTokenAudienceEnabled" . }}
+            {{- /* The mounted file also carries each cluster's sign-in token
+                   audience, and the hub gives each such cluster its own ID
+                   token. */}}
+            - name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES_FROM_CLUSTER_API
+              value: "true"
+            {{- end }}
             {{- end }}
             {{- if include "radar-hub.webTLSIsPublic" . }}
             {{- /* The certificate that serves the hub's public address,

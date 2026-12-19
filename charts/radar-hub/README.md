@@ -237,8 +237,78 @@ against that list. The hub itself gets no Kubernetes permissions.
 | `clusterAPIJoin.organization` | `""` | Id of the organization these clusters join. Required only on a hub with several organizations. |
 | `clusterAPIJoin.approval` | `auto` | `auto`: a new cluster joins right away. `manual`: an owner approves each one. |
 | `clusterAPIJoin.trustByDefault` | `false` | Whether a cluster that joins this way starts out trusted. |
+| `clusterAPIJoin.tokenAudience.*` | off | Gives each cluster its own sign-in token. See below. |
 | `clusterAPIJoin.controller.*` | | Resources, pod annotations, node selector, tolerations and affinity of the controller pod. |
 | `clusterAPIJoin.networkPolicy.*` | on | See below. |
+
+### A sign-in token for each cluster
+
+Use this when people open clusters with their own sign-in
+(`auth.oidc.clusterAccess: token`) and each cluster's API server trusts a
+different OIDC client ID. The controller reads each cluster's client ID, its
+token audience, from the management cluster. The hub then gets each such
+cluster its own ID token with that audience. You do not list the clusters in
+`auth.oidc.clusterAudiences`, and a new cluster needs no hub restart.
+
+Tell the controller where the audience is. Set one or more of these three
+places; for each cluster the controller takes the first that has a value, in
+this order:
+
+```yaml
+clusterAPIJoin:
+  enabled: true
+  namespaces: [clusters-prod]
+  tokenAudience:
+    # 1. An annotation on the Cluster object.
+    clusterAnnotation: fleet.example.com/oidc-client-id
+    # 2. A label on the Cluster object.
+    clusterLabel: fleet.example.com/oidc-client
+    # 3. A field of another object with the same namespace and name as the
+    #    Cluster.
+    fromObject:
+      group: fleet.example.com
+      resource: fleetclusters
+      fieldPath: status.oidcClient.name
+```
+
+| Value | Default | What it does |
+| --- | --- | --- |
+| `tokenAudience.clusterAnnotation` | `""` | Annotation key on the Cluster object whose value is the audience. |
+| `tokenAudience.clusterLabel` | `""` | Label key on the Cluster object whose value is the audience. |
+| `tokenAudience.fromObject.group` | `""` | API group of the other object. Empty is the core group. |
+| `tokenAudience.fromObject.version` | `""` | Its API version. Empty uses the version the API server prefers. |
+| `tokenAudience.fromObject.resource` | `""` | Its plural, lower-case resource name. Needs `fieldPath`. |
+| `tokenAudience.fromObject.fieldPath` | `""` | Dot path to a string field, such as `status.oidcClient.name`. Field names only, no list indexes. |
+| `tokenAudience.prefix`, `tokenAudience.suffix` | `""` | Text put before and after the value read. With `prefix: oidc-client-`, the value `east-1` becomes the audience `oidc-client-east-1`. |
+| `tokenAudience.scopes` | `[]` | Scopes the hub requests to get a cluster's token. `{audience}` is replaced with the cluster's audience. Empty uses the scope Dex expects, `audience:server:client_id:{audience}`. |
+
+With `fromObject.resource` set, the controller also gets `get`, `list` and
+`watch` on that one resource in that one API group, in the namespaces it
+watches. The annotation and the label need no extra permission.
+
+**Who you trust.** Whoever can write the annotation, the label or the other
+object in a watched namespace decides which audience that cluster's tokens
+carry. Prefer a field that a platform controller writes over one that people
+edit by hand. Set up your identity provider so the hub's client can request
+the audiences of cluster clients and no others. In Dex, list the hub's
+`clientID` in `trustedPeers` of each cluster's client only.
+
+**Requirements.** `auth.oidc.clusterAccess: token` with
+`auth.oidc.clusterToken: id_token` (the default), no
+`auth.oidc.mcpOAuth.tokenExchange`, and a hub image that reads audiences from
+Cluster API. The chart refuses the first three when they are wrong. It checks
+that `image.hub.tag` is 1.19.0 or newer, which does not prove the image has
+this feature.
+
+**To turn it on**, set the values and run `helm upgrade`. Then:
+
+- People who are already signed in sign out and in again once to open a
+  cluster that got its audience after they signed in.
+- A cluster with no value in any of the places gets no token, and the hub
+  answers 403 for it. Set the annotation, the label or the field for that
+  cluster.
+- `auth.oidc.clusterAudiences` still works. A cluster listed there keeps that
+  entry, whatever the controller reads for it.
 
 ### What the chart creates
 
@@ -248,7 +318,8 @@ NetworkPolicy. The Role lets the controller create ConfigMaps, read and write
 only `<fullname>-cluster-api-join`, and read only its own Deployment.
 Kubernetes cannot limit creating to one name. In each watched namespace: a
 Role and RoleBinding that let the controller `get`, `list` and `watch` Secrets
-and Cluster API `clusters`. With `allNamespaces` that is one ClusterRole and
+and Cluster API `clusters`, and the resource named in `tokenAudience.fromObject`
+when one is set. With `allNamespaces` that is one ClusterRole and
 ClusterRoleBinding instead.
 
 The controller runs as one replica. Running two is not supported.

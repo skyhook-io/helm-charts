@@ -1,0 +1,22 @@
+# oidc-base.yaml plus cluster access in token mode on a hub that has
+# per-cluster ID tokens, and Cluster API join watching two namespaces: what
+# clusterAPIJoin.tokenAudience needs. Each test sets the tokenAudience values
+# it exercises. Placeholders only, never deployed.
+hub:
+  publicURL: "https://radar.test.example"
+  cookiePassword: "test-cookie-password-32-bytes-minimum-aaaa"
+image:
+  hub:
+    tag: "1.19.0"
+auth:
+  oidc:
+    issuer: "https://idp.test.example"
+    clientID: "radar-hub"
+    clientSecret: "test-oidc-client-secret"
+    clusterAccess: token
+    useRefreshToken: true
+clusterAPIJoin:
+  enabled: true
+  namespaces:
+    - capi-a
+    - capi-b
