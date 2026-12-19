@@ -692,40 +692,26 @@ auth:
     #     - radar-users
     #     - platform-admins
     #
-    # Groups are read the same way as the ones forwarded to clusters: from
-    # groupsClaim, or from Google with googleGroups. Names must match exactly,
-    # as your IdP sends them (Google group emails ignore case). A name with a
-    # space still works here even though it isn't forwarded; a name with a
-    # comma can't be listed.
+    # Groups are read from groupsClaim, or from Google with googleGroups, so set
+    # those too. Names must match exactly as your IdP sends them (Google group
+    # emails ignore case). A name with a comma can't be listed.
     #
-    # Someone in none of these groups is sent back to the sign-in page with a
-    # message to ask their admin, and gets no account. Existing members and
-    # owners are refused too once they leave every group.
+    # Someone in none of these groups is sent back to the sign-in page and gets
+    # no account. Existing members, owners included, lose access once they
+    # leave every group. Sessions opened before you set the list are checked
+    # too. Without useRefreshToken, people sign in again each time their ID
+    # token expires, about every hour with most providers.
     #
-    # Every request is checked, including sessions opened before you set the
-    # list: a session needs an unexpired group assertion (the ID token, or the
-    # hourly Google lookup) that names one of these groups. When the Hub
-    # can't confirm that, the session ends and the person signs in again.
-    # Without useRefreshToken that means signing in again whenever the ID
-    # token expires, about every hour with most providers. With googleGroups,
-    # a Google outage keeps sessions on the groups last checked until those
-    # expire.
+    # MCP clients that sign in with OAuth need the groups claim in their access
+    # tokens, not only in ID tokens. Configure that in your IdP, or MCP OAuth is
+    # refused.
     #
-    # MCP clients signing in with OAuth are checked on every request too, so
-    # their access tokens must carry the groups claim. Configure your IdP to
-    # put it in access tokens, not only in ID tokens, or MCP OAuth is refused.
+    # Not checked: break-glass sign-in (your way back in if the list is wrong)
+    # and personal access tokens. To cut someone off, remove them on the Hub's
+    # Members page, not only at the IdP.
     #
-    # Not affected: break-glass sign-in (your way back in if the list is
-    # wrong), and personal access tokens: they are not checked against the
-    # groups. To cut someone's access, remove them on the Hub's Members page,
-    # which ends their tokens, not only at the IdP.
-    #
-    # Needs groupsClaim, and googleGroups with a Google issuer: without them
-    # the Hub reads no groups and would refuse everyone, so the chart refuses
-    # to render. Requires radar-hub 1.19.0 or later; an older Hub ignores it
-    # and lets everyone in. So, as with hub.airGapped, image.hub.tag must be a
-    # plain version of 1.19.0 or newer: latest, a leading v or a digest-style
-    # tag is refused because the chart can't check it.
+    # Requires radar-hub 1.19.0 or later, with image.hub.tag set to a plain
+    # version number.
     allowedGroups: []
     # Keep the IdP refresh token on the session and refresh the ID token before
     # it expires. IdP groups then stay current for the whole session, and a
