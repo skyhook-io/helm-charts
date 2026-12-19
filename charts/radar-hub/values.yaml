@@ -624,12 +624,12 @@ clusterAPIJoin:
   approval: auto
   # Whether a cluster that joins this way starts out trusted.
   trustByDefault: false
-  # The ServiceAccounts Radar runs as in the workload clusters, each as
-  # <namespace>/<serviceaccount>. Only tokens of these are accepted. Exact
-  # names, no wildcards, and never a ServiceAccount named "default".
-  # Left empty, the hub accepts what clusterAPIJoin.radar below installs Radar as when
-  # clusterAPIJoin.radar is on, and radar/radar (the Radar chart's default install)
-  # when it is off. Anything listed here is accepted in addition.
+  # ServiceAccounts Radar runs as in the workload clusters, each as
+  # <namespace>/<serviceaccount>. Only these tokens join. Exact names, no
+  # wildcards, never "default". The hub always accepts the one
+  # clusterAPIJoin.radar installs when that is on, and radar/radar (the Radar
+  # chart's default) when it is off and this list is empty. List an install
+  # here only when you run Radar under another namespace or name.
   serviceAccounts: []
   # Token issuers the hub accepts, exact match. Empty keeps the hub's default,
   # https://kubernetes.default.svc.cluster.local, which kubeadm clusters use.
@@ -760,9 +760,9 @@ clusterAPIJoin:
       # a release whose chart has cloud.enrollment.clusterToken. Changing it
       # upgrades every selected cluster at once.
       # A range also works: 1.25.x follows new patch releases and 1.x new
-      # minor releases. The provider then finds a new release by itself
-      # within minutes and upgrades every selected cluster, with nobody
-      # approving it. Prefer an exact version unless you want that.
+      # minor releases. The provider then upgrades every selected cluster on
+      # its own once a matching release is out, with nobody approving it.
+      # Prefer an exact version unless you want that.
       version: ""
       # For a private registry: name of a Secret that must exist in every
       # watched namespace, holding registry credentials in the file format of

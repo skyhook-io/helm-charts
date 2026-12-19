@@ -315,12 +315,11 @@ A range instead of an exact version makes the provider follow new releases:
 | `1.25.x` or `~1.25.0` | The newest 1.25 patch release. |
 | `1.x` or `^1.25.0` | The newest 1.x release. |
 
-With a range, the provider checks the registry again about every ten minutes
-(its `--sync-period`). When a newer matching version is there, it upgrades
-every selected cluster in the same round, so a new release reaches the
-clusters within about a quarter of an hour. Nothing asks you first and there
-is no pause between clusters; use an exact version when you want to choose
-the moment.
+With a range, the provider upgrades every selected cluster on its own once a
+matching release is out, all in the same round. It looks for new releases on
+its own schedule (its `--sync-period`), so this may take several minutes after
+the release. Nothing asks you first and there is no pause between clusters;
+use an exact version when you want to choose the moment.
 
 To try a version on a few clusters first, use groups in place of
 `clusterSelector`. Each group gets its own object and version:
