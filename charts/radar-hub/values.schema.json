@@ -530,6 +530,91 @@
       },
       "additionalProperties": false
     },
+    "clusterAPIJoin": {
+      "type": "object",
+      "description": "Lets Radar in Cluster API workload clusters join with its own ServiceAccount token. Adds a controller that can read every Secret in the watched namespaces.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Turn Cluster API join on. Needs namespaces or allNamespaces, and radar-hub 1.18.1 or later."
+        },
+        "namespaces": {
+          "type": "array",
+          "description": "Namespaces that hold the Cluster objects. Required unless allNamespaces.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allNamespaces": {
+          "type": "boolean",
+          "description": "Watch every namespace through a ClusterRole. Leave namespaces empty with it."
+        },
+        "organization": {
+          "type": "string",
+          "description": "Id of the organization these clusters join. Required only on a hub with several organizations."
+        },
+        "approval": {
+          "type": "string",
+          "enum": ["auto", "manual"],
+          "description": "auto: clusters join right away. manual: an owner approves each new cluster on the Clusters page."
+        },
+        "trustByDefault": {
+          "type": "boolean",
+          "description": "Whether clusters that join this way start out trusted."
+        },
+        "serviceAccounts": {
+          "type": "array",
+          "description": "ServiceAccounts Radar runs as in the workload clusters, each as <namespace>/<serviceaccount>. No wildcards, never default.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "issuers": {
+          "type": "array",
+          "description": "Token issuers the hub accepts, exact match. Empty keeps the hub's default.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "controller": {
+          "type": "object",
+          "properties": {
+            "resources": { "type": "object" },
+            "podAnnotations": { "type": "object" },
+            "nodeSelector": { "type": "object" },
+            "tolerations": { "type": "array" },
+            "affinity": { "type": "object" }
+          },
+          "additionalProperties": false
+        },
+        "networkPolicy": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "apiServerPorts": {
+              "type": "array",
+              "description": "TCP ports the Kubernetes API server answers on.",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            },
+            "apiServerCIDRs": {
+              "type": "array",
+              "description": "Addresses of the API server, as CIDRs. Empty allows any address on apiServerPorts.",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "auth": {
       "type": "object",
       "properties": {
@@ -734,8 +819,7 @@
             ],
             "properties": {
               "host": {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
               },
               "paths": {
                 "type": "array",

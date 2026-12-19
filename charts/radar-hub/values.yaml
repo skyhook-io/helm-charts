@@ -576,6 +576,94 @@ enrollment:
   approval: auto
 
 # ---------------------------------------------------------------------------
+# Cluster API join (optional, OFF by default)
+# ---------------------------------------------------------------------------
+# For a hub that runs on a Cluster API management cluster. Radar in each
+# workload cluster joins with its own short-lived ServiceAccount token, so no
+# enrollment key is handed out. On the Radar chart, set
+# cloud.enrollment.serviceAccountToken.enabled=true and cloud.hubURL.
+#
+# Needs radar-hub 1.18.1 or later. The chart refuses an older image.hub.tag.
+#
+# What enabling it adds:
+#   - A controller Deployment (<fullname>-capi-keysync, one replica, its own
+#     ServiceAccount) that reads each cluster's public ServiceAccount signing
+#     key from the Secret Cluster API keeps for it (<cluster>-sa).
+#   - A ConfigMap (<fullname>-cluster-api-join) that the controller creates
+#     and writes those public keys to. The hub mounts it read-only and checks
+#     tokens against it. The hub itself gets no new Kubernetes permissions.
+#     The ConfigMap is not part of the release: helm upgrade and GitOps syncs
+#     leave it alone, and uninstalling the release deletes it.
+#
+# Read before turning it on:
+#   - Kubernetes cannot grant list/watch on some Secrets of a namespace only.
+#     The controller can read EVERY Secret in the namespaces it watches. That
+#     includes the admin kubeconfig of every workload cluster there.
+#   - Anyone who can create or update Secrets, or create Cluster objects, in a
+#     watched namespace can make a cluster this hub accepts.
+#   - The ConfigMap can be written by the controller and by anyone who can
+#     edit ConfigMaps in this release's namespace. Whoever writes it decides
+#     which clusters the hub accepts.
+#
+# Right after the first install the hub refuses these joins for a minute or
+# two, until the controller's first list reaches it. Radar retries.
+clusterAPIJoin:
+  enabled: false
+  # Namespaces that hold the Cluster objects. The controller gets a Role in
+  # each one, so they must exist before install. Required unless allNamespaces.
+  namespaces: []
+  # Watch every namespace through a ClusterRole instead. Use it when the
+  # namespaces that hold clusters come and go. The controller can then read
+  # every Secret in the cluster. Leave namespaces empty with it.
+  allNamespaces: false
+  # Id of the organization these clusters join. Leave empty on a hub with one
+  # organization. Required on a hub with several.
+  organization: ""
+  # auto: a new cluster joins right away. manual: an owner approves each new
+  # cluster on the Clusters page.
+  approval: auto
+  # Whether a cluster that joins this way starts out trusted.
+  trustByDefault: false
+  # The ServiceAccounts Radar runs as in the workload clusters, each as
+  # <namespace>/<serviceaccount>. Only tokens of these are accepted. Exact
+  # names, no wildcards, and never a ServiceAccount named "default".
+  serviceAccounts:
+    - radar/radar
+  # Token issuers the hub accepts, exact match. Empty keeps the hub's default,
+  # https://kubernetes.default.svc.cluster.local, which kubeadm clusters use.
+  issuers: []
+  # The controller pod. One replica; running two is not supported.
+  controller:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 256Mi
+    podAnnotations: {}
+    nodeSelector:
+      kubernetes.io/os: linux
+    tolerations: []
+    affinity: {}
+  # NetworkPolicy on the controller pod: nothing in except its health port,
+  # nothing out except DNS and the Kubernetes API server. It only has an
+  # effect on a CNI that enforces NetworkPolicy.
+  networkPolicy:
+    enabled: true
+    # TCP ports the controller may use to reach the Kubernetes API server. Keep
+    # both the Service port (443) and the port the API server listens on (6443):
+    # most network plugins check the second. Change them only if your API server
+    # uses other ports.
+    apiServerPorts:
+      - 443
+      - 6443
+    # Addresses of the API server, as CIDRs (e.g. 10.0.0.10/32). Empty allows
+    # any address on the ports above: the policy then limits ports, not
+    # destinations. List the control-plane addresses to limit destinations too.
+    apiServerCIDRs: []
+
+# ---------------------------------------------------------------------------
 # Auth
 # ---------------------------------------------------------------------------
 auth:
@@ -933,6 +1021,8 @@ ingress:
   # clients look up. Paths you list replace all of these and render as
   # written; with a path in hub.publicURL, one of them must be a Prefix path
   # that covers it.
+  # host: "" makes a rule with no host, which matches every hostname and a
+  # bare IP address. Use it when the hub is reached by IP, with no DNS name.
   hosts: []
     # - host: radar.acme.example
     #   paths:                 # optional

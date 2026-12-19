@@ -139,6 +139,230 @@ If you list `ingress.hosts[].paths` yourself, the chart renders them as written 
 
 Apps served from the same host share one browser origin with the hub: a page of any of them can act in the hub as the person who has it open. Serve the hub under a path only next to apps you trust.
 
+## Joining Cluster API clusters without a key
+
+For a hub that runs on a Cluster API management cluster. Radar in each workload
+cluster joins by presenting its own short-lived ServiceAccount token, so you
+hand out no enrollment key. It is off by default.
+
+How it works: Cluster API keeps each kubeadm cluster's ServiceAccount signing
+keys in a Secret named `<cluster>-sa`, next to the Cluster object. A controller
+that ships with the hub (`<fullname>-capi-keysync`) reads the public key from
+each and lists them in one ConfigMap. The hub checks every joining token
+against that list. The hub itself gets no Kubernetes permissions.
+
+### Read this before you turn it on
+
+- **The controller can read every Secret in the namespaces it watches.**
+  Kubernetes cannot grant list and watch on some Secrets of a namespace only.
+  Those namespaces also hold the admin kubeconfig of every workload cluster
+  there. That is why the feature is off by default, the namespaces are listed
+  explicitly, and the controller runs as its own ServiceAccount with no
+  Service and none of the hub's credentials.
+- **Anyone who can create or update Secrets, or create Cluster objects, in a
+  watched namespace can make a cluster the hub accepts.** Being able to write
+  a Secret is enough; reading one is not needed. Review who holds those rights
+  before you add a namespace.
+- **The ConfigMap decides which clusters the hub accepts.** It can be written
+  by the controller and by anyone who can edit ConfigMaps in the hub's
+  namespace.
+- With `approval: auto` a new cluster joins without anyone approving it. Set
+  `approval: manual` if an owner should approve each one on the Clusters page.
+
+### Turn it on
+
+1. Use radar-hub 1.18.1 or later. If `image.hub.tag` is set to an older
+   version, the chart refuses to install.
+
+2. Set the hub chart values. The namespaces must exist before you install,
+   because the chart creates a Role in each one:
+
+   ```yaml
+   clusterAPIJoin:
+     enabled: true
+     namespaces:
+       - clusters-prod
+       - clusters-dev
+   ```
+
+   If the namespaces that hold clusters come and go, watch all of them
+   instead. The controller can then read every Secret in the management
+   cluster:
+
+   ```yaml
+   clusterAPIJoin:
+     enabled: true
+     allNamespaces: true
+   ```
+
+   Set exactly one of the two. The chart refuses to install with both or with
+   neither.
+
+3. Install Radar in each workload cluster to join with Radar's ServiceAccount
+   token, and give it the hub's address:
+
+   ```yaml
+   cloud:
+     enabled: true
+     hubURL: https://hub.example.com
+     enrollment:
+       serviceAccountToken:
+         enabled: true
+   ```
+
+   Do not set an enrollment key or a cloud token alongside it.
+   `cloud.hubURL` must be the hub's `hub.publicURL`, path included. The token
+   is issued for its scheme and host only, without the path.
+   Radar verifies the hub's TLS certificate, so a hub with a private or
+   self-signed certificate needs `cloud.caBundle`.
+
+4. Check the controller is ready. It reports ready after its first write of
+   the ConfigMap:
+
+   ```sh
+   kubectl rollout status deploy/radar-hub-capi-keysync -n radar-hub
+   ```
+
+   A new cluster, or one whose signing key changed, reaches the hub within a
+   few minutes. Until then Radar's join is refused and Radar retries.
+
+### Settings
+
+| Value | Default | What it does |
+| --- | --- | --- |
+| `clusterAPIJoin.namespaces` | `[]` | Namespaces that hold the Cluster objects. |
+| `clusterAPIJoin.allNamespaces` | `false` | Watch every namespace through a ClusterRole. |
+| `clusterAPIJoin.serviceAccounts` | `["radar/radar"]` | The ServiceAccounts Radar runs as in the workload clusters, as `<namespace>/<serviceaccount>`. Only their tokens are accepted. No wildcards, and never a ServiceAccount named `default`. If you install Radar under another namespace or name, list it here. |
+| `clusterAPIJoin.issuers` | `[]` | Token issuers the hub accepts. Empty keeps the hub's default, `https://kubernetes.default.svc.cluster.local`, which kubeadm clusters use. |
+| `clusterAPIJoin.organization` | `""` | Id of the organization these clusters join. Required only on a hub with several organizations. |
+| `clusterAPIJoin.approval` | `auto` | `auto`: a new cluster joins right away. `manual`: an owner approves each one. |
+| `clusterAPIJoin.trustByDefault` | `false` | Whether a cluster that joins this way starts out trusted. |
+| `clusterAPIJoin.controller.*` | | Resources, pod annotations, node selector, tolerations and affinity of the controller pod. |
+| `clusterAPIJoin.networkPolicy.*` | on | See below. |
+
+### What the chart creates
+
+In the release namespace: the controller Deployment and ServiceAccount
+`<fullname>-capi-keysync`, a Role and RoleBinding for the controller, and a
+NetworkPolicy. The Role lets the controller create ConfigMaps, read and write
+only `<fullname>-cluster-api-join`, and read only its own Deployment.
+Kubernetes cannot limit creating to one name. In each watched namespace: a
+Role and RoleBinding that let the controller `get`, `list` and `watch` Secrets
+and Cluster API `clusters`. With `allNamespaces` that is one ClusterRole and
+ClusterRoleBinding instead.
+
+The controller runs as one replica. Running two is not supported.
+
+### The ConfigMap, upgrades and GitOps
+
+The controller creates the ConfigMap `<fullname>-cluster-api-join` itself. It
+is not part of the release, so `helm upgrade` and Argo CD or Flux syncs leave
+it alone, and you need no ignore rule for it. Uninstalling the release, or
+setting `clusterAPIJoin.enabled=false`, deletes it.
+
+Right after the first install the hub refuses these joins for a minute or two,
+until the controller's first list reaches it. Radar retries. If someone
+deletes the ConfigMap, the controller writes it again within seconds, and the
+hub picks up the new copy within a minute or two.
+
+### Network policy
+
+`clusterAPIJoin.networkPolicy.enabled` (default `true`) puts a NetworkPolicy
+on the controller pod: nothing in except its health port, nothing out except
+DNS and TCP to the API server ports in `apiServerPorts` (default 443 and
+6443).
+
+- It only has an effect on a CNI that enforces NetworkPolicy.
+- With `apiServerCIDRs` empty it limits ports, not destinations: the pod can
+  reach any address on those ports. To limit destinations too, list the API
+  server's addresses, for example `["10.0.0.10/32"]`.
+
+### When a cluster does not show up
+
+A new cluster, or one whose signing key changed, takes a few minutes to reach
+the hub. Radar keeps trying on its own. If it still has not shown up, check
+these in order:
+
+1. The controller is ready:
+
+   ```sh
+   kubectl rollout status deploy/radar-hub-capi-keysync -n radar-hub
+   ```
+
+2. The controller's log names each cluster it leaves out, and why:
+
+   ```sh
+   kubectl logs deploy/radar-hub-capi-keysync -n radar-hub
+   ```
+
+   The common reasons: the signing key Secret has no matching Cluster object;
+   two clusters share one signing key, so neither can join until each has its
+   own; or the Secret was left behind by an earlier Cluster with the same name,
+   so delete the old Secret.
+
+3. The cluster's namespace is in `clusterAPIJoin.namespaces`, or
+   `allNamespaces` is on.
+
+4. With `approval: manual`, the cluster is waiting on the Clusters page for an
+   owner to approve it.
+
+5. Radar runs in the workload cluster with
+   `cloud.enrollment.serviceAccountToken.enabled`. If the hub refuses it,
+   Radar's log says why. See the next section.
+
+### When a cluster is refused
+
+The hub tells Radar why it refused, and Radar writes that to its log in the
+workload cluster. The page at Radar's own address shows it too.
+
+```sh
+kubectl -n radar logs deploy/radar
+```
+
+| Reason in Radar's log | What to do |
+| --- | --- |
+| The hub does not know this cluster's signing key | The cluster is not in a watched namespace, or has not reached the hub yet. See the section above. |
+| The hub does not have its list of Cluster API clusters, or the list is out of date | Check that the controller is running, as in the section above. |
+| The token is not for this hub's address | Set Radar's `cloud.hubURL` to the hub's `hub.publicURL`. |
+| Radar runs as a ServiceAccount the hub does not accept | Add it to `clusterAPIJoin.serviceAccounts`, or install Radar as `radar` in the namespace `radar`. |
+| The tokens are issued by an issuer the hub does not accept | Add that issuer to `clusterAPIJoin.issuers`. |
+| The hub already has a cluster with this identity that joined another way | That Radar joined with an enrollment key before. Remove the cluster on the Clusters page and let it back in, as below. It then joins as a new cluster. |
+| The hub has several organizations and does not say which one | Set `clusterAPIJoin.organization` to the organization's ID. |
+| The token has expired, or is dated ahead of the hub's clock | Check the clocks of the workload cluster and of the hub. |
+| The hub does not offer Cluster API join | Set `clusterAPIJoin.enabled`, and use radar-hub 1.18.1 or later. |
+| The cluster is waiting for an owner to approve it | An owner approves it on the Clusters page. |
+
+### Remove a cluster and let it back in
+
+An owner removes a cluster on the Clusters page. It is disconnected at once and
+stays out until an owner lets it back in under Settings > Enrollment keys >
+Removed clusters.
+
+After it is let back in, Radar joins again by itself. This may take several
+minutes. To bring it back now, wait a minute after letting it back in, then
+restart Radar's pod:
+
+```sh
+kubectl -n radar rollout restart deploy/radar
+```
+
+It comes back as a new entry on the Clusters page. If it was trusted, mark it
+trusted again.
+
+Removing keeps out that one Radar install. Radar installed again in the same
+cluster under another Helm release name joins as a new cluster, and with
+`approval: auto` nobody is asked. To keep a cluster out for good, uninstall
+Radar there, delete its Cluster object, or set `approval: manual` and reject it
+when it asks.
+
+### Turn it off
+
+Set `clusterAPIJoin.enabled=false` and upgrade. The hub stops accepting Cluster
+API joins, and the chart removes the controller, its permissions and the
+ConfigMap. Clusters that already joined stay connected until their Radar
+restarts; after that the hub refuses them. To disconnect one now, remove it on
+the Clusters page.
+
 ## Self-signed certificate
 
 With `web.tls.selfSigned=true`, or whenever the web pod keeps its https listener for a Radar agent in the same cluster (`web.tls.inCluster`, a localhost `hub.publicURL`, or `localCluster`), the chart creates a Secret named `<fullname>-web-tls` (`radar-hub-web-tls` for a release named `radar-hub`; `<fullname>` is the release name if it contains `radar-hub`, else `<release>-radar-hub`, or `fullnameOverride` if set) holding a self-signed certificate for the host in `hub.publicURL`. The chart makes it once and reuses that Secret on every upgrade, so the certificate stays the same and clusters that trust it keep working. The chart marks the Secret `helm.sh/resource-policy: keep`, so `helm uninstall` leaves it in place. To replace it, delete the Secret and restart the web pods, then run `helm upgrade`:

@@ -462,6 +462,30 @@ spec:
             - name: HUB_OPENOBSERVE_ORG_QPS
               value: {{ . | int | toString | quote }}
             {{- end }}
+            {{- if include "radar-hub.clusterAPIJoinEnabled" . }}
+            {{- /* Cluster API join. The hub checks each joining cluster's
+                   ServiceAccount token against the public keys in the mounted
+                   ConfigMap, and re-reads the file when it changes. */}}
+            {{- $caj := .Values.clusterAPIJoin }}
+            - name: HUB_CLUSTER_API_JOIN_ENABLED
+              value: "true"
+            - name: HUB_CLUSTER_API_JOIN_INVENTORY_FILE
+              value: /etc/radar-hub/cluster-api-join/clusters.json
+            {{- with $caj.organization }}
+            - name: HUB_CLUSTER_API_JOIN_ORGANIZATION
+              value: {{ . | quote }}
+            {{- end }}
+            - name: HUB_CLUSTER_API_JOIN_APPROVAL
+              value: {{ $caj.approval | default "auto" | quote }}
+            - name: HUB_CLUSTER_API_JOIN_TRUST_BY_DEFAULT
+              value: {{ $caj.trustByDefault | default false | quote }}
+            - name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+              value: {{ join "," (include "radar-hub.clusterAPIJoinServiceAccounts" . | fromJsonArray) | quote }}
+            {{- with $caj.issuers }}
+            - name: HUB_CLUSTER_API_JOIN_ISSUERS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- end }}
             {{- if include "radar-hub.webTLSIsPublic" . }}
             {{- /* The certificate that serves the hub's public address,
                    public half only, so the hub can hand it to agents that
@@ -575,7 +599,7 @@ spec:
             periodSeconds: {{ .Values.hub.readinessProbe.periodSeconds }}
           resources:
             {{- toYaml .Values.hub.resources | nindent 12 }}
-          {{- if or .Values.license.key .Values.license.existingSecret (include "radar-hub.webTLSIsPublic" .) (include "radar-hub.brandingLogos" .) (include "radar-hub.oidcCABundle" .) }}
+          {{- if or .Values.license.key .Values.license.existingSecret (include "radar-hub.webTLSIsPublic" .) (include "radar-hub.brandingLogos" .) (include "radar-hub.oidcCABundle" .) (include "radar-hub.clusterAPIJoinEnabled" .) }}
           volumeMounts:
             {{- if or .Values.license.key .Values.license.existingSecret }}
             - name: license
@@ -597,9 +621,25 @@ spec:
               mountPath: /etc/radar-hub/oidc-ca
               readOnly: true
             {{- end }}
+            {{- if include "radar-hub.clusterAPIJoinEnabled" . }}
+            {{- /* The whole directory, never a subPath: a subPath mount is
+                   not updated when the ConfigMap changes. */}}
+            - name: cluster-api-join
+              mountPath: /etc/radar-hub/cluster-api-join
+              readOnly: true
+            {{- end }}
           {{- end }}
-      {{- if or .Values.license.key .Values.license.existingSecret (include "radar-hub.webTLSIsPublic" .) (include "radar-hub.brandingLogos" .) (include "radar-hub.oidcCABundle" .) }}
+      {{- if or .Values.license.key .Values.license.existingSecret (include "radar-hub.webTLSIsPublic" .) (include "radar-hub.brandingLogos" .) (include "radar-hub.oidcCABundle" .) (include "radar-hub.clusterAPIJoinEnabled" .) }}
       volumes:
+        {{- if include "radar-hub.clusterAPIJoinEnabled" . }}
+        {{- /* optional: the controller creates the ConfigMap after it
+               starts, and the hub must not wait for it. Until then the
+               directory is empty and the hub refuses these joins. */}}
+        - name: cluster-api-join
+          configMap:
+            name: {{ include "radar-hub.clusterAPIJoinConfigMapName" . | quote }}
+            optional: true
+        {{- end }}
         {{- if include "radar-hub.webTLSIsPublic" . }}
         - name: web-tls
           secret:

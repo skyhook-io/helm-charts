@@ -1,0 +1,296 @@
+{{/*
+Cluster API join: the key-sync controller and its RBAC. Nothing here renders
+unless clusterAPIJoin.enabled.
+
+The controller reads each Cluster API cluster's public ServiceAccount signing
+key and writes the list to one ConfigMap. The hub mounts that ConfigMap and
+gets no Kubernetes permissions of its own. Secret RBAC cannot be narrowed to
+some names for list and watch, so the controller can read every Secret in the
+namespaces it watches; that is why it runs as its own ServiceAccount, holds no
+hub credentials, and has no Service.
+
+The chart does not ship the ConfigMap: Helm would reset its content on every
+upgrade. The controller creates it, owned by the controller's Deployment, so
+Kubernetes deletes it when the Deployment goes (uninstall, or the feature
+turned off).
+*/}}
+{{- if include "radar-hub.clusterAPIJoinEnabled" . }}
+{{- $caj := .Values.clusterAPIJoin }}
+{{- $controller := $caj.controller | default dict }}
+{{- $name := include "radar-hub.capiKeysyncName" . }}
+{{- $configMap := include "radar-hub.clusterAPIJoinConfigMapName" . }}
+{{- $healthPort := 8081 }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+---
+{{- /* The one ConfigMap and nothing else in this namespace. Kubernetes
+       cannot limit create to a name, so that rule names none; everything
+       else is limited to the ConfigMap. list and watch are limited too,
+       because the controller asks for that one name. delete is there
+       because some clusters require it to set the owner reference on a
+       ConfigMap the controller did not create. get on its own Deployment
+       is what that owner reference points to. */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-configmap
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ $configMap | quote }}]
+    verbs: ["get", "list", "watch", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: [{{ $name | quote }}]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-configmap
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-configmap
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+{{- if $caj.allNamespaces }}
+---
+{{- /* Read access to Secrets and Clusters in every namespace. */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["cluster.x-k8s.io"]
+    resources: ["clusters"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+{{- else }}
+{{- range $ns := $caj.namespaces }}
+---
+{{- /* Read access to Secrets and Clusters in one watched namespace. */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "radar-hub.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["cluster.x-k8s.io"]
+    resources: ["clusters"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "radar-hub.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+spec:
+  {{- /* One writer by design. Recreate stops the old pod before the new one
+         starts, so an upgrade never runs two. */}}
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "radar-hub.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: capi-keysync
+  template:
+    metadata:
+      {{- with $controller.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "radar-hub.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: capi-keysync
+    spec:
+      serviceAccountName: {{ $name }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: capi-keysync
+          image: {{ include "radar-hub.hubImage" . }}
+          imagePullPolicy: {{ .Values.image.hub.pullPolicy }}
+          securityContext:
+            # Same image and user as the hub container. The root filesystem
+            # is read-only here whatever securityContext says; that value
+            # stays writable for the web image.
+            runAsUser: 65532
+            runAsGroup: 65532
+            {{- toYaml (mergeOverwrite (deepCopy .Values.securityContext) (dict "readOnlyRootFilesystem" true)) | nindent 12 }}
+          command: ["/capi-keysync"]
+          ports:
+            - name: health
+              containerPort: {{ $healthPort }}
+              protocol: TCP
+          env:
+            {{- if $caj.allNamespaces }}
+            - name: CAPI_KEYSYNC_ALL_NAMESPACES
+              value: "true"
+            {{- else }}
+            - name: CAPI_KEYSYNC_NAMESPACES
+              value: {{ join "," $caj.namespaces | quote }}
+            {{- end }}
+            - name: CAPI_KEYSYNC_CONFIGMAP_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: CAPI_KEYSYNC_CONFIGMAP_NAME
+              value: {{ $configMap | quote }}
+            - name: CAPI_KEYSYNC_OWNER_DEPLOYMENT
+              value: {{ $name | quote }}
+            - name: CAPI_KEYSYNC_HEALTH_ADDR
+              value: {{ printf ":%d" $healthPort | quote }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          {{- /* Ready after the first successful write of the ConfigMap,
+                 which creates it on a new install. */}}
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          {{- with $controller.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with $controller.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $controller.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $controller.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- if include "radar-hub.clusterAPIJoinNetworkPolicyEnabled" . }}
+{{- $np := $caj.networkPolicy | default dict }}
+{{- $ports := include "radar-hub.clusterAPIJoinAPIServerPorts" . | fromJsonArray }}
+---
+{{/*
+Network lock on the controller pod: nothing in except the health port, nothing
+out except DNS and the Kubernetes API server. Without apiServerCIDRs the
+egress rule limits ports, not destinations. It only has an effect on a CNI
+that enforces NetworkPolicy.
+*/}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "radar-hub.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: capi-keysync
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- /* The kubelet's probes, and a metrics scraper if one is pointed here. */}}
+    - ports:
+        - { protocol: TCP, port: {{ $healthPort }} }
+  egress:
+    - ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    {{- /* Most CNIs check egress after the kubernetes Service address is
+         translated to the API server's own address and port, so the list
+         holds the Service port and the port the API server listens on. */}}
+    - ports:
+        {{- range $port := $ports }}
+        - { protocol: TCP, port: {{ int $port }} }
+        {{- end }}
+      {{- with $np.apiServerCIDRs }}
+      to:
+        {{- range $cidr := . }}
+        - ipBlock:
+            cidr: {{ $cidr | quote }}
+        {{- end }}
+      {{- end }}
+{{- end }}
+{{- end }}

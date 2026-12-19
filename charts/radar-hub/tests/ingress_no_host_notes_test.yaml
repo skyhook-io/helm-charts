@@ -1,0 +1,16 @@
+# The install notes list the Ingress hosts. A rule with no host must still
+# show something after the arrow.
+suite: install notes for an ingress rule with no host
+templates:
+  - templates/NOTES.txt
+tests:
+  - it: names a rule with no host as any host
+    values:
+      - values/required-base.yaml
+    set:
+      ingress.enabled: true
+      ingress.className: nginx
+      ingress.hosts: [{host: "", paths: [{path: /, pathType: Prefix}]}]
+    asserts:
+      - matchRegexRaw:
+          pattern: 'Ingress \(nginx\) → any host'

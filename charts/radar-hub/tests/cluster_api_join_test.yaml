@@ -1,0 +1,1111 @@
+suite: Cluster API join
+templates:
+  - templates/cluster-api-join.yaml
+  - templates/deployment-hub.yaml
+  - templates/secret.yaml
+  - templates/serviceaccount.yaml
+release:
+  name: rel
+  namespace: hub-ns
+tests:
+  # ---- off ---------------------------------------------------------------
+  - it: renders nothing when off
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/required-base.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: leaves the hub Deployment without the feature's env and volume when off
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_ENABLED
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_INVENTORY_FILE
+          any: true
+      - notExists:
+          path: spec.template.spec.volumes
+      - notExists:
+          path: spec.template.spec.containers[0].volumeMounts
+
+  # ---- on, listed namespaces ---------------------------------------------
+  - it: renders exactly nine objects for two namespaces
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - hasDocuments:
+          count: 9
+
+  # The controller creates the ConfigMap. A chart copy would be reset to an
+  # empty list on every helm upgrade, and joins refused until the next write.
+  - it: never renders the ConfigMap
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - notEqual:
+          path: kind
+          value: ConfigMap
+
+  - it: gives the controller its own ServiceAccount
+    template: templates/cluster-api-join.yaml
+    documentIndex: 0
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - isKind:
+          of: ServiceAccount
+      - equal:
+          path: metadata.name
+          value: rel-radar-hub-capi-keysync
+      - equal:
+          path: metadata.namespace
+          value: hub-ns
+
+  - it: lets the controller create the ConfigMap and touch no other, and read only its own Deployment
+    template: templates/cluster-api-join.yaml
+    documentIndex: 1
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - isKind:
+          of: Role
+      - equal:
+          path: metadata.name
+          value: rel-radar-hub-capi-keysync-configmap
+      - equal:
+          path: metadata.namespace
+          value: hub-ns
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["configmaps"]
+              verbs: ["create"]
+            - apiGroups: [""]
+              resources: ["configmaps"]
+              resourceNames: ["rel-radar-hub-cluster-api-join"]
+              verbs: ["get", "list", "watch", "update", "patch", "delete"]
+            - apiGroups: ["apps"]
+              resources: ["deployments"]
+              resourceNames: ["rel-radar-hub-capi-keysync"]
+              verbs: ["get"]
+
+  - it: binds the ConfigMap Role to the controller's ServiceAccount only
+    template: templates/cluster-api-join.yaml
+    documentIndex: 2
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - isKind:
+          of: RoleBinding
+      - equal:
+          path: metadata.namespace
+          value: hub-ns
+      - equal:
+          path: roleRef
+          value:
+            apiGroup: rbac.authorization.k8s.io
+            kind: Role
+            name: rel-radar-hub-capi-keysync-configmap
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: rel-radar-hub-capi-keysync
+              namespace: hub-ns
+
+  - it: puts a read-only Role in the first watched namespace
+    template: templates/cluster-api-join.yaml
+    documentIndex: 3
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - isKind:
+          of: Role
+      - equal:
+          path: metadata.name
+          value: rel-radar-hub-capi-keysync
+      - equal:
+          path: metadata.namespace
+          value: capi-a
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["cluster.x-k8s.io"]
+              resources: ["clusters"]
+              verbs: ["get", "list", "watch"]
+
+  - it: binds the first namespace's Role to the controller's ServiceAccount in the release namespace
+    template: templates/cluster-api-join.yaml
+    documentIndex: 4
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - isKind:
+          of: RoleBinding
+      - equal:
+          path: metadata.namespace
+          value: capi-a
+      - equal:
+          path: roleRef
+          value:
+            apiGroup: rbac.authorization.k8s.io
+            kind: Role
+            name: rel-radar-hub-capi-keysync
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: rel-radar-hub-capi-keysync
+              namespace: hub-ns
+
+  - it: puts the same read-only Role in the second watched namespace
+    template: templates/cluster-api-join.yaml
+    documentIndex: 5
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - isKind:
+          of: Role
+      - equal:
+          path: metadata.namespace
+          value: capi-b
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["cluster.x-k8s.io"]
+              resources: ["clusters"]
+              verbs: ["get", "list", "watch"]
+
+  - it: binds the second namespace's Role the same way
+    template: templates/cluster-api-join.yaml
+    documentIndex: 6
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - isKind:
+          of: RoleBinding
+      - equal:
+          path: metadata.namespace
+          value: capi-b
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: rel-radar-hub-capi-keysync
+              namespace: hub-ns
+
+  - it: renders no cluster-wide RBAC for listed namespaces
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - notEqual:
+          path: kind
+          value: ClusterRole
+      - notEqual:
+          path: kind
+          value: ClusterRoleBinding
+
+  - it: runs the controller as one replica of the hub image under its own ServiceAccount
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      image.hub.tag: 9.9.9
+      image.hub.pullPolicy: Always
+      imagePullSecrets:
+        - name: pull
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: metadata.name
+          value: rel-radar-hub-capi-keysync
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: spec.strategy
+          value:
+            type: Recreate
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: rel-radar-hub-capi-keysync
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value:
+            - name: pull
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/skyhook-dev/radar-hub:9.9.9
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: Always
+      - equal:
+          path: spec.template.spec.containers[0].command
+          value: ["/capi-keysync"]
+      - notExists:
+          path: spec.template.spec.containers[0].args
+
+  - it: passes the controller exactly its six settings and no hub credential
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: CAPI_KEYSYNC_NAMESPACES
+              value: "capi-a,capi-b"
+            - name: CAPI_KEYSYNC_CONFIGMAP_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: CAPI_KEYSYNC_CONFIGMAP_NAME
+              value: rel-radar-hub-cluster-api-join
+            - name: CAPI_KEYSYNC_OWNER_DEPLOYMENT
+              value: rel-radar-hub-capi-keysync
+            - name: CAPI_KEYSYNC_HEALTH_ADDR
+              value: ":8081"
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+      - notExists:
+          path: spec.template.spec.containers[0].volumeMounts
+      - notExists:
+          path: spec.template.spec.volumes
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: probes the controller's health port
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - name: health
+              containerPort: 8081
+              protocol: TCP
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            path: /healthz
+            port: health
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /readyz
+            port: health
+
+  - it: hardens the controller container
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+
+  - it: applies the controller's scheduling and resource values
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.controller.resources:
+        limits:
+          memory: 1Gi
+      clusterAPIJoin.controller.podAnnotations:
+        a: b
+      clusterAPIJoin.controller.nodeSelector:
+        pool: mgmt
+      clusterAPIJoin.controller.tolerations:
+        - key: k
+          operator: Exists
+      clusterAPIJoin.controller.affinity:
+        nodeAffinity: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 1Gi
+      - equal:
+          path: spec.template.metadata.annotations
+          value:
+            a: b
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value:
+            kubernetes.io/os: linux
+            pool: mgmt
+      - equal:
+          path: spec.template.spec.tolerations
+          value:
+            - key: k
+              operator: Exists
+      - equal:
+          path: spec.template.spec.affinity
+          value:
+            nodeAffinity: {}
+
+  - it: renders no Service for the controller
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - notEqual:
+          path: kind
+          value: Service
+
+  # ---- NetworkPolicy -------------------------------------------------------
+  - it: locks the controller pod to DNS and the API server ports by default
+    template: templates/cluster-api-join.yaml
+    documentIndex: 8
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - isKind:
+          of: NetworkPolicy
+      - equal:
+          path: metadata.namespace
+          value: hub-ns
+      - equal:
+          path: spec
+          value:
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: radar-hub
+                app.kubernetes.io/instance: rel
+                app.kubernetes.io/component: capi-keysync
+            policyTypes: [Ingress, Egress]
+            ingress:
+              - ports:
+                  - protocol: TCP
+                    port: 8081
+            egress:
+              - ports:
+                  - protocol: UDP
+                    port: 53
+                  - protocol: TCP
+                    port: 53
+              - ports:
+                  - protocol: TCP
+                    port: 443
+                  - protocol: TCP
+                    port: 6443
+
+  - it: selects the same pod labels the controller Deployment sets
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: radar-hub
+            app.kubernetes.io/instance: rel
+            app.kubernetes.io/component: capi-keysync
+
+  - it: limits API server egress to the given ports and addresses
+    template: templates/cluster-api-join.yaml
+    documentIndex: 8
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.networkPolicy.apiServerPorts: [16443]
+      clusterAPIJoin.networkPolicy.apiServerCIDRs: ["10.0.0.10/32", "fd00::10/128"]
+    asserts:
+      - equal:
+          path: spec.egress
+          value:
+            - ports:
+                - protocol: UDP
+                  port: 53
+                - protocol: TCP
+                  port: 53
+            - ports:
+                - protocol: TCP
+                  port: 16443
+              to:
+                - ipBlock:
+                    cidr: 10.0.0.10/32
+                - ipBlock:
+                    cidr: fd00::10/128
+
+  - it: renders no NetworkPolicy when it is turned off
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.networkPolicy.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 8
+      - notEqual:
+          path: kind
+          value: NetworkPolicy
+
+  # ---- on, every namespace -------------------------------------------------
+  - it: switches to one ClusterRole and renders no per-namespace Roles
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+    asserts:
+      - hasDocuments:
+          count: 7
+
+  - it: keeps the only namespaced Role on the ConfigMap with allNamespaces
+    template: templates/cluster-api-join.yaml
+    documentIndex: 1
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+    asserts:
+      - isKind:
+          of: Role
+      - equal:
+          path: metadata.namespace
+          value: hub-ns
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["configmaps"]
+              verbs: ["create"]
+            - apiGroups: [""]
+              resources: ["configmaps"]
+              resourceNames: ["rel-radar-hub-cluster-api-join"]
+              verbs: ["get", "list", "watch", "update", "patch", "delete"]
+            - apiGroups: ["apps"]
+              resources: ["deployments"]
+              resourceNames: ["rel-radar-hub-capi-keysync"]
+              verbs: ["get"]
+
+  - it: grants the ClusterRole the same read rules
+    template: templates/cluster-api-join.yaml
+    documentIndex: 3
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+    asserts:
+      - isKind:
+          of: ClusterRole
+      - equal:
+          path: metadata.name
+          value: rel-radar-hub-capi-keysync
+      - notExists:
+          path: metadata.namespace
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["cluster.x-k8s.io"]
+              resources: ["clusters"]
+              verbs: ["get", "list", "watch"]
+
+  - it: binds the ClusterRole to the controller's ServiceAccount only
+    template: templates/cluster-api-join.yaml
+    documentIndex: 4
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+    asserts:
+      - isKind:
+          of: ClusterRoleBinding
+      - equal:
+          path: roleRef
+          value:
+            apiGroup: rbac.authorization.k8s.io
+            kind: ClusterRole
+            name: rel-radar-hub-capi-keysync
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: rel-radar-hub-capi-keysync
+              namespace: hub-ns
+
+  - it: has no other Role or RoleBinding with allNamespaces
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+    documentIndex: 5
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.template.spec.containers[0].env[0]
+          value:
+            name: CAPI_KEYSYNC_ALL_NAMESPACES
+            value: "true"
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_NAMESPACES
+          any: true
+
+  # ---- hub Deployment ------------------------------------------------------
+  - it: mounts the ConfigMap in the hub read-only and optional, as a directory with no subPath
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: cluster-api-join
+              configMap:
+                name: rel-radar-hub-cluster-api-join
+                optional: true
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: cluster-api-join
+              mountPath: /etc/radar-hub/cluster-api-join
+              readOnly: true
+
+  - it: keeps the licence and certificate mounts next to the ConfigMap mount
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      license.existingSecret: lic
+      web.tls.selfSigned: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: license
+              mountPath: /etc/radar-hub
+              readOnly: true
+            - name: web-tls
+              mountPath: /etc/radar-hub/web-tls
+              readOnly: true
+            - name: cluster-api-join
+              mountPath: /etc/radar-hub/cluster-api-join
+              readOnly: true
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 3
+
+  - it: tells the hub the feature is on with its default policy
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_ENABLED
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_INVENTORY_FILE
+            value: /etc/radar-hub/cluster-api-join/clusters.json
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_APPROVAL
+            value: auto
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_TRUST_BY_DEFAULT
+            value: "false"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: radar/radar
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_ISSUERS
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_ORGANIZATION
+          any: true
+
+  - it: passes the hub every policy value that is set
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.organization: org_123
+      clusterAPIJoin.approval: manual
+      clusterAPIJoin.trustByDefault: true
+      clusterAPIJoin.serviceAccounts: ["radar/radar", "observability/radar-agent"]
+      clusterAPIJoin.issuers: ["https://kubernetes.default.svc.cluster.local", "https://issuer.example"]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_ORGANIZATION
+            value: org_123
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_APPROVAL
+            value: manual
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_TRUST_BY_DEFAULT
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: radar/radar,observability/radar-agent
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_ISSUERS
+            value: https://kubernetes.default.svc.cluster.local,https://issuer.example
+
+  - it: keeps the hub on its own ServiceAccount
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: rel-radar-hub
+
+  - it: leaves the hub's ServiceAccount object unchanged
+    template: templates/serviceaccount.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: rel-radar-hub
+
+  # ---- refusals ------------------------------------------------------------
+  # The guards run from secret.yaml, which every render of the chart includes.
+  - it: refuses on with neither namespaces nor allNamespaces
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+    asserts:
+      - failedTemplate:
+          errorPattern: "list their namespaces in clusterAPIJoin.namespaces, or set clusterAPIJoin.allNamespaces=true"
+
+  - it: refuses namespaces together with allNamespaces
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.allNamespaces: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.namespaces and clusterAPIJoin.allNamespaces=true are both set"
+
+  - it: refuses a blank namespace
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.namespaces: ["capi-a", ""]
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.namespaces\\[1\\] is \"\", which is not a namespace name"
+
+  - it: refuses a namespace that is only spaces
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.namespaces: ["  "]
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.namespaces\\[0\\] is \"  \", which is not a namespace name"
+
+  - it: refuses two namespaces in one entry
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.namespaces: ["capi-a,capi-b"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "which is not a namespace name"
+
+  - it: refuses a duplicate namespace
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.namespaces: ["capi-a", "capi-b", "capi-a"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.namespaces lists \"capi-a\" twice"
+
+  - it: refuses an empty serviceAccounts list
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.serviceAccounts: []
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.serviceAccounts is empty"
+
+  - it: refuses a ServiceAccount without a namespace
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.serviceAccounts: ["radar"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.serviceAccounts\\[0\\] is \"radar\" - write it as exactly <namespace>/<serviceaccount>"
+
+  - it: refuses a ServiceAccount with an extra path part
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.serviceAccounts: ["radar/radar", "a/b/c"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.serviceAccounts\\[1\\] is \"a/b/c\" - write it as exactly <namespace>/<serviceaccount>"
+
+  - it: refuses the system:serviceaccount form
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.serviceAccounts: ["system:serviceaccount:radar:radar"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "write it as exactly <namespace>/<serviceaccount>"
+
+  - it: refuses a wildcard ServiceAccount name
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.serviceAccounts: ["radar/*"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "wildcards are not accepted"
+
+  - it: refuses a wildcard ServiceAccount namespace
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.serviceAccounts: ["*/radar"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "wildcards are not accepted"
+
+  - it: refuses a ServiceAccount named default
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.serviceAccounts: ["radar/default"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "the \"default\" ServiceAccount is refused"
+
+  - it: accepts a ServiceAccount in the namespace named default
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.serviceAccounts: ["default/radar"]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: default/radar
+
+  - it: refuses an issuer that holds a comma
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.issuers: ["https://a.example,https://b.example"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "give one issuer per entry"
+
+  - it: refuses an approval other than auto or manual
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.approval: always
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/approval': value must be one of 'auto', 'manual'"
+
+  - it: refuses enabled given as text
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: "false"
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/enabled': got string, want boolean"
+
+  - it: refuses allNamespaces given as text
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.allNamespaces: "false"
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/allNamespaces': got string, want boolean"
+
+  - it: refuses trustByDefault given as text
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.trustByDefault: "false"
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/trustByDefault': got string, want boolean"
+
+  - it: refuses networkPolicy.enabled given as text
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.networkPolicy.enabled: "false"
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/networkPolicy/enabled': got string, want boolean"
+
+  - it: refuses a misspelled key
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.namespace: capi-a
+    asserts:
+      - failedTemplate:
+          errorPattern: "additional properties 'namespace' not allowed"
+
+  - it: refuses a NetworkPolicy with no API server port
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.networkPolicy.apiServerPorts: []
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.networkPolicy.apiServerPorts is empty"
+
+  - it: refuses an API server address that is not a CIDR
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.networkPolicy.apiServerCIDRs: ["10.0.0.10"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.networkPolicy.apiServerCIDRs\\[0\\] is \"10.0.0.10\""
+
+  - it: refuses an API server port out of range
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.networkPolicy.apiServerPorts: [70000]
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/networkPolicy/apiServerPorts/0'"
+
+  # ---- hub version -----------------------------------------------------------
+  - it: refuses a hub older than 1.18.1
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      image.hub.tag: "1.18.0"
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin needs radar-hub 1.18.1 or later; image.hub.tag resolves to \"1.18.0\""
+
+  - it: accepts a hub tag it cannot read as a version
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      image.hub.tag: main-abc123
+    asserts:
+      - notFailedTemplate: {}
+
+  # ---- next to the other hub mounts ---------------------------------------
+  - it: mounts the cluster list next to the OIDC CA bundle on a hub served under a path
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      image.hub.tag: "1.18.1"
+      hub.publicURL: https://10.0.0.1/radar-hub
+      auth.oidc.caBundleExistingConfigMap: idp-ca
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: oidc-ca
+            mountPath: /etc/radar-hub/oidc-ca
+            readOnly: true
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: cluster-api-join
+            mountPath: /etc/radar-hub/cluster-api-join
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: cluster-api-join
+            configMap:
+              name: rel-radar-hub-cluster-api-join
+              optional: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: oidc-ca
+          any: true
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_PUBLIC_URL
+            value: https://10.0.0.1/radar-hub
