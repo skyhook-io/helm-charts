@@ -256,26 +256,27 @@ Also check:
   addresses.
 - **Something else that needs the bundled Postgres**, such as a backup job.
   List it in `postgres.from`.
-- **Istio ambient mode.** Set `networkPolicy.istioAmbient=true`. Ambient
-  carries traffic between pods on port 15008 and sends health checks from
-  `169.254.7.127` (IPv6 `fd16:9254:7127:1337:ffff:ffff:ffff:ffff`); this adds
-  port 15008 to each rule, for the same sources, and lets those addresses
-  reach the health-check ports. Without it, health checks fail and the web pods
-  can't reach the hub. It also opens port 15008 from the AI agent's sandbox to
-  the hub and the bundled Postgres, which the sandbox's own policy needs when
-  its namespace is in the mesh, even with `networkPolicy.enabled=false`.
+- **Istio ambient mode.** If the hub's namespace is in the ambient mesh, set
+  `networkPolicy.istioAmbient=true`. Without it, health checks fail and the web
+  pods can't reach the hub. It opens the mesh's tunnel port (15008) and its
+  health-check address. Set it also when only the AI agent's sandbox namespace
+  is in the mesh, even with `networkPolicy.enabled=false`.
 
-The policies limit incoming connections only; the hub's own calls out (your
-identity provider, the license server, an external Postgres) are unaffected.
-An external Postgres isn't covered: limit it where it runs. Kubernetes always
-lets a pod's own node connect to it, so health checks keep working, except
-under Istio ambient as above. `kubectl port-forward` connects inside the pod
-and isn't limited. The policies need a network plugin that enforces
-NetworkPolicy, such as Calico or Cilium; without one, Kubernetes accepts them
-and nothing is blocked. Pods are recognized by their labels, so anyone who can
-create pods in the hub's namespace or the sandbox namespace can give a pod the
-same access as the chart's own. NetworkPolicies add up: another policy that
-selects these pods can let more clients in, so check for those too.
+What the policies don't cover:
+
+- They need a network plugin that enforces NetworkPolicy, such as Calico or
+  Cilium. Without one, Kubernetes accepts them and nothing is blocked.
+- They limit incoming connections only. The hub's own calls out (your identity
+  provider, the license server, an external Postgres) are not limited.
+- An external Postgres isn't covered. Limit it where it runs.
+- `kubectl port-forward` isn't limited.
+- Pods are matched by label. Anyone who can create pods in the hub's namespace
+  or the sandbox namespace can give a pod the same access as the chart's own.
+- Policies add up. Another policy that selects these pods can let more
+  clients in.
+
+A pod's own node can always connect to it, so health checks keep working,
+except under Istio ambient as above.
 
 ## Values
 
