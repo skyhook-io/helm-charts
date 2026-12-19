@@ -291,7 +291,9 @@ object in a watched namespace decides which audience that cluster's tokens
 carry. Prefer a field that a platform controller writes over one that people
 edit by hand. Set up your identity provider so the hub's client can request
 the audiences of cluster clients and no others. In Dex, list the hub's
-`clientID` in `trustedPeers` of each cluster's client only.
+`clientID` in `trustedPeers` of each cluster's client only. The controller
+can add it for you, see
+[Adding the hub to each cluster's trusted peers](#adding-the-hub-to-each-clusters-trusted-peers).
 
 **Requirements.** `auth.oidc.clusterAccess: token` with
 `auth.oidc.clusterToken: id_token` (the default), no
@@ -318,6 +320,71 @@ this feature.
   URL. With a few hundred clusters that URL can pass the limit of a proxy in
   front of the identity provider.
 
+### Adding the hub to each cluster's trusted peers
+
+Optional. An identity provider such as Dex gives the hub a cluster's token
+only when that cluster's client lists the hub's client as a trusted peer.
+Without this setting an admin adds the hub's client to every cluster's client
+by hand. With it the controller does that:
+
+```yaml
+clusterAPIJoin:
+  tokenAudience:
+    fromObject:                # where the audience is read, as above
+      group: fleet.example.com
+      resource: fleetclusters
+      fieldPath: status.oidcClient.name
+    trustedPeer:
+      group: idp.example.com   # the resource that holds each cluster's client
+      resource: oidcclients
+      namespace: idp           # the one namespace those objects are in
+      fieldPath: spec.trustedPeers
+      # value: ""              # empty: auth.oidc.clientID
+```
+
+For each cluster that has an audience, the controller finds the object in
+`namespace` whose name is the value it read for that cluster, before `prefix`
+and `suffix`, and adds `value` to the list at `fieldPath`.
+
+| Value | Default | What it does |
+| --- | --- | --- |
+| `tokenAudience.trustedPeer.group` | `""` | API group of the objects to change. Empty is the core group. |
+| `tokenAudience.trustedPeer.version` | `""` | Their API version. Empty uses the version the API server prefers. |
+| `tokenAudience.trustedPeer.resource` | `""` | Their plural, lower-case resource name. Setting it turns this on. |
+| `tokenAudience.trustedPeer.namespace` | `""` | The one namespace that holds them. Required. |
+| `tokenAudience.trustedPeer.fieldPath` | `""` | Dot path to a list of strings, such as `spec.trustedPeers`. Required. |
+| `tokenAudience.trustedPeer.value` | `""` | The entry to add. Empty uses `auth.oidc.clientID`. Set it when the identity provider knows the hub's client under another ID. |
+
+**This edits objects that another system owns.** What the controller does and
+does not do:
+
+- It adds one entry to one list. It never removes or reorders other entries
+  and never changes another field.
+- If the owner writes the list back without the entry, the controller adds it
+  again, at most once every 30 seconds for one object.
+- It does not create the list. An object with no such field, a field that is
+  not a list of strings, or no object with that name is left alone and
+  logged once as `the trusted peer is not added for a cluster`. The cluster's
+  audience is still published. Add the entry by hand for that cluster, or fix
+  the object; the controller picks it up with no restart.
+- It never removes the entry: not when a cluster is deleted, not when this
+  setting is turned off, not on `helm uninstall`. To remove it, edit the
+  list on each object, for example
+  `kubectl -n idp edit oidcclients <name>`.
+- It logs `added the trusted peer to a cluster's object` with the object's
+  name for every change.
+
+The controller gets `get`, `list`, `watch` and `patch` on that one resource in
+that one namespace, through a Role and RoleBinding there. RBAC can't limit
+this to some object names, so the controller can patch every object of that
+resource in that namespace.
+
+**Who you trust, again.** With this on, whoever can write the place the
+audience is read from can make the hub a trusted peer of any object of this
+resource in this namespace, and the hub then asks for that client's tokens for
+people who open the cluster. Read the audience from a field that only the
+platform writes, such as a status field.
+
 ### What the chart creates
 
 In the release namespace: the controller Deployment and ServiceAccount
@@ -328,7 +395,9 @@ Kubernetes cannot limit creating to one name. In each watched namespace: a
 Role and RoleBinding that let the controller `get`, `list` and `watch` Secrets
 and Cluster API `clusters`, and the resource named in `tokenAudience.fromObject`
 when one is set. With `allNamespaces` that is one ClusterRole and
-ClusterRoleBinding instead.
+ClusterRoleBinding instead. With `tokenAudience.trustedPeer` set: one more Role and
+RoleBinding, in that namespace, for `get`, `list`, `watch` and `patch` on that
+resource.
 
 The controller runs as one replica. Running two is not supported.
 

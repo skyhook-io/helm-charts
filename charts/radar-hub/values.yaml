@@ -675,6 +675,33 @@ clusterAPIJoin:
     # cluster asks for its own. Empty = the scope Dex uses,
     # ["audience:server:client_id:{audience}"].
     scopes: []
+    # Optional: let the controller add this hub's client to the list of
+    # trusted peers on each cluster's sign-in client, so nobody edits those
+    # objects by hand. Off unless resource is set. Needs a place to read the
+    # audience from above: the object changed for a cluster is the one in
+    # `namespace` whose NAME is the value read for that cluster, before
+    # prefix and suffix.
+    #
+    # This edits objects another system owns. The controller adds one entry
+    # to one list and changes nothing else: it never removes or reorders
+    # entries, never creates the list, and adds the entry again if the owner
+    # writes the list back. It gets get, list, watch and patch on this one
+    # resource in this one namespace. Uninstalling leaves the entries in
+    # place.
+    #
+    # With this on, whoever can write the place the audience is read from can
+    # make this hub a trusted peer of any object of this resource in this
+    # namespace. Read the audience from a field only the platform writes.
+    trustedPeer:
+      group: ""       # API group, e.g. idp.example.com. "" is the core group.
+      version: ""     # e.g. v1. Empty = the version the API server prefers.
+      resource: ""    # Plural, lower-case resource name, e.g. oidcclients.
+      namespace: ""   # The one namespace that holds these objects.
+      # Dot path to a list of strings, e.g. spec.trustedPeers.
+      fieldPath: ""
+      # The entry to add. Empty = auth.oidc.clientID. Set it when the
+      # identity provider knows this hub's client under another ID.
+      value: ""
   # The controller pod. One replica; running two is not supported.
   controller:
     resources:

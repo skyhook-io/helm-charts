@@ -22,6 +22,7 @@ turned off).
 {{- $healthPort := 8081 }}
 {{- $tokenAudience := $caj.tokenAudience | default dict }}
 {{- $audienceObject := $tokenAudience.fromObject | default dict }}
+{{- $trustedPeer := $tokenAudience.trustedPeer | default dict }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -269,6 +270,26 @@ spec:
             - name: CAPI_KEYSYNC_AUDIENCE_SCOPES
               value: {{ join "," . | quote }}
             {{- end }}
+            {{- if $trustedPeer.resource }}
+            {{- /* The list on each cluster's sign-in client that this hub's
+                   client ID is added to. */}}
+            {{- with $trustedPeer.group }}
+            - name: CAPI_KEYSYNC_TRUSTED_PEER_GROUP
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $trustedPeer.version }}
+            - name: CAPI_KEYSYNC_TRUSTED_PEER_VERSION
+              value: {{ . | quote }}
+            {{- end }}
+            - name: CAPI_KEYSYNC_TRUSTED_PEER_RESOURCE
+              value: {{ $trustedPeer.resource | quote }}
+            - name: CAPI_KEYSYNC_TRUSTED_PEER_NAMESPACE
+              value: {{ $trustedPeer.namespace | quote }}
+            - name: CAPI_KEYSYNC_TRUSTED_PEER_FIELD_PATH
+              value: {{ $trustedPeer.fieldPath | quote }}
+            - name: CAPI_KEYSYNC_TRUSTED_PEER_VALUE
+              value: {{ $trustedPeer.value | default .Values.auth.oidc.clientID | quote }}
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz
@@ -299,6 +320,42 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+{{- if $trustedPeer.resource }}
+---
+{{- /* The only write outside the release namespace: patch on the one
+       resource that holds each cluster's sign-in client, in the one
+       namespace they are in. RBAC can't narrow list and watch to some names,
+       and the names are not known until clusters exist. */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-trusted-peer
+  namespace: {{ $trustedPeer.namespace }}
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+rules:
+  - apiGroups: [{{ $trustedPeer.group | default "" | quote }}]
+    resources: [{{ $trustedPeer.resource | quote }}]
+    verbs: ["get", "list", "watch", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-trusted-peer
+  namespace: {{ $trustedPeer.namespace }}
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-trusted-peer
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
 {{- if include "radar-hub.clusterAPIJoinNetworkPolicyEnabled" . }}
 {{- $np := $caj.networkPolicy | default dict }}
 {{- $ports := include "radar-hub.clusterAPIJoinAPIServerPorts" . | fromJsonArray }}

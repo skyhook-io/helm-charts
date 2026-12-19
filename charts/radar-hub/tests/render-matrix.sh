@@ -503,6 +503,21 @@ check "half-set values with the feature off"    render --set "$TA.fromObject.gro
 lacks "nothing rendered for them when off"      'CLUSTER_AUDIENCES_FROM_CLUSTER_API|CAPI_KEYSYNC|fleetclusters' "${ANN[@]}" "${OBJ[@]}"
 check "tokenAudience map absent (--reuse-values)" render "${CAJNS[@]}" --set "$TA=null"
 
+echo "Cluster API join trusted peer"
+TP=(--set "$TA.trustedPeer.group=idp.example.com" --set "$TA.trustedPeer.resource=oidcclients" --set "$TA.trustedPeer.namespace=idp" --set "$TA.trustedPeer.fieldPath=spec.trustedPeers")
+check "a trusted peer next to a source"         render "${TOK[@]}" "${OBJ[@]}" "${TP[@]}"
+has   "its Role is in the named namespace"      'name: t-radar-hub-capi-keysync-trusted-peer' "${TOK[@]}" "${OBJ[@]}" "${TP[@]}"
+envis "the value defaults to the client ID"     CAPI_KEYSYNC_TRUSTED_PEER_VALUE c "${TOK[@]}" "${OBJ[@]}" "${TP[@]}"
+lacks "nothing rendered for it when unset"      '"watch", "patch"|trusted-peer|TRUSTED_PEER' "${TOK[@]}" "${OBJ[@]}"
+check "no source to name the objects"           refuse "${TOK[@]}" "${TP[@]}"
+check "no namespace"                            refuse "${TOK[@]}" "${OBJ[@]}" "${TP[@]}" --set "$TA.trustedPeer.namespace="
+check "a wildcard resource, schema skipped"     refuse "${TOK[@]}" "${OBJ[@]}" "${TP[@]}" --set "$TA.trustedPeer.resource=*" --skip-schema-validation
+check "a wildcard group, schema skipped"        refuse "${TOK[@]}" "${OBJ[@]}" "${TP[@]}" --set "$TA.trustedPeer.group=*" --skip-schema-validation
+check "two namespaces, schema skipped"          refuse "${TOK[@]}" "${OBJ[@]}" "${TP[@]}" --set "$TA.trustedPeer.namespace=idp\,kube-system" --skip-schema-validation
+check "a field under metadata"                  refuse "${TOK[@]}" "${OBJ[@]}" "${TP[@]}" --set "$TA.trustedPeer.fieldPath=metadata.finalizers"
+check "a value with a quote, schema skipped"    refuse "${TOK[@]}" "${OBJ[@]}" "${TP[@]}" --set "$TA.trustedPeer.value=a\"b" --skip-schema-validation
+check "trusted peer values with the feature off" render "${TP[@]}"
+
 echo "web certificate"
 has   "selfSigned renders the TLS Secret"       'name: t-radar-hub-web-tls' "${SS[@]}"
 has   "the Secret is type kubernetes.io/tls"    'type: kubernetes.io/tls' "${SS[@]}"

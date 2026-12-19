@@ -580,6 +580,40 @@ chart's other guards.
 {{- fail (printf "clusterAPIJoin.tokenAudience.scopes[%d] is %q - every scope must contain {audience}, so each cluster asks for its own. Put scopes that every sign-in needs in auth.oidc.scopes" $i $scope) -}}
 {{- end -}}
 {{- end -}}
+{{- /* Trusted peer: the group, resource and namespace go into a Role as
+       they are, so only plain names pass. */ -}}
+{{- $tp := $ta.trustedPeer | default dict -}}
+{{- $tpResource := toString ($tp.resource | default "") -}}
+{{- range $key := list "group" "version" "namespace" "fieldPath" "value" -}}
+{{- if and (get $tp $key) (not $tpResource) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.%s is set but trustedPeer.resource is not, so the controller does not know which objects to change - set trustedPeer.resource to the plural resource name, e.g. oidcclients, or remove trustedPeer.%s" $key $key) -}}
+{{- end -}}
+{{- end -}}
+{{- if $tpResource -}}
+{{- if not (include "radar-hub.clusterAPIJoinTokenAudienceEnabled" .) -}}
+{{- fail "clusterAPIJoin.tokenAudience.trustedPeer needs a place to read each cluster's audience from: the value read there is the name of the object to change. Set tokenAudience.clusterAnnotation, clusterLabel or fromObject, or remove trustedPeer" -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $tpResource) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.resource is %q - give one plural, lower-case resource name, e.g. oidcclients" $tpResource) -}}
+{{- end -}}
+{{- if not (regexMatch "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$" (toString ($tp.group | default ""))) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.group is %q - give one API group, e.g. idp.example.com, or leave it empty for the core group" (toString $tp.group)) -}}
+{{- end -}}
+{{- if not (regexMatch "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$" (toString ($tp.version | default ""))) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.version is %q - give one API version, e.g. v1, or leave it empty to use the version the API server prefers" (toString $tp.version)) -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" (toString ($tp.namespace | default ""))) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.namespace is %q - give the one namespace that holds the objects to change, e.g. idp. The controller gets patch there and nowhere else" (toString ($tp.namespace | default ""))) -}}
+{{- end -}}
+{{- $tpFieldPath := toString ($tp.fieldPath | default "") -}}
+{{- if or (not (regexMatch "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$" $tpFieldPath)) (eq $tpFieldPath "metadata") (hasPrefix "metadata." $tpFieldPath) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.fieldPath is %q - give the list's field names joined by dots, e.g. spec.trustedPeers; list indexes and fields under metadata are not supported" $tpFieldPath) -}}
+{{- end -}}
+{{- $tpValue := toString ($tp.value | default .Values.auth.oidc.clientID | default "") -}}
+{{- if or (not $tpValue) (regexMatch "[\"\\\\[:space:]]" $tpValue) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.value is %q - give the one entry to add, as the identity provider knows this hub's client, with no spaces or quotes. Empty uses auth.oidc.clientID" $tpValue) -}}
+{{- end -}}
+{{- end -}}
 {{- if include "radar-hub.clusterAPIJoinTokenAudienceEnabled" . -}}
 {{- /* The hub can only use the audience where auth.oidc.clusterAudiences
        works: token mode, the ID token relayed, no MCP token exchange, and a

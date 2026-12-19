@@ -617,6 +617,43 @@
               },
               "additionalProperties": false
             },
+            "trustedPeer": {
+              "type": "object",
+              "description": "Optional: add this hub's client to a list of strings on each cluster's sign-in client object. Off unless resource is set.",
+              "properties": {
+                "group": {
+                  "type": "string",
+                  "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$",
+                  "description": "API group. Empty is the core group."
+                },
+                "version": {
+                  "type": "string",
+                  "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$",
+                  "description": "API version. Empty = the version the API server prefers."
+                },
+                "resource": {
+                  "type": "string",
+                  "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$",
+                  "description": "Plural, lower-case resource name."
+                },
+                "namespace": {
+                  "type": "string",
+                  "pattern": "^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)?$",
+                  "description": "The one namespace that holds the objects to change."
+                },
+                "fieldPath": {
+                  "type": "string",
+                  "pattern": "^([A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*)?$",
+                  "description": "Dot path to a list of strings, e.g. spec.trustedPeers."
+                },
+                "value": {
+                  "type": "string",
+                  "pattern": "^[^\\s\"\\\\]*$",
+                  "description": "The entry to add. Empty = auth.oidc.clientID."
+                }
+              },
+              "additionalProperties": false
+            },
             "prefix": {
               "type": "string",
               "description": "Text put before the value read."
