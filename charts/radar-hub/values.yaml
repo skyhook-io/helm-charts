@@ -911,6 +911,28 @@ auth:
     # Required with clusterToken=access_token: the aud the access token must
     # carry.
     clusterTokenAudience: ""
+    # clusterAccess=token with clusterToken=id_token, Dex only: for clusters
+    # whose API servers (or the OIDC proxy in front of them) each trust a
+    # different OIDC client ID. Maps a cluster's ID, as in its /c/<id> URL in
+    # the Hub, to the client ID that cluster trusts and the scopes that make
+    # Dex issue a token for it:
+    #
+    #   clusterAudiences:
+    #     <cluster ID>:
+    #       audience: kube-cluster-a
+    #       scopes: ["audience:server:client_id:kube-cluster-a"]
+    #
+    # Each of those Dex clients must list this Hub's clientID in trustedPeers.
+    # Each cluster then gets a token only it accepts. Once you set this, list
+    # every cluster: one that is not listed gets no token. A cluster's ID
+    # exists once it has connected, so connect it first, then add it here.
+    # Changing the list signs everyone in again on their next cluster request.
+    # Two clusters can't share an audience: the Hub refuses to start. To drop
+    # a cluster on a later upgrade set its ID to null, because Helm keeps
+    # entries from earlier values.
+    # Empty = one token for every cluster. Requires radar-hub 1.18.1 or later;
+    # an older Hub ignores it, so the chart refuses to render.
+    clusterAudiences: {}
     # The claim that carries the user's email, in the ID token, the relayed
     # access token and MCP access tokens. Under clusterAccess=token it must be
     # the claim your API servers map to the username (claimMappings.username /

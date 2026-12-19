@@ -344,6 +344,10 @@ spec:
             - name: RADAR_HUB_OIDC_CLUSTER_TOKEN_AUDIENCE
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.auth.oidc.clusterAudiences }}
+            - name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES
+              value: {{ toJson . | quote }}
+            {{- end }}
             {{- end }}
             {{- if .Values.auth.oidc.mcpOAuth.enabled }}
             - name: MCP_OAUTH_ENABLED
