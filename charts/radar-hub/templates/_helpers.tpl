@@ -422,16 +422,172 @@ true
 {{- end }}
 
 {{/*
-The ServiceAccounts the hub accepts tokens from, as a list. Falls back to
-radar/radar only when the key is absent (--reuse-values from an older
-release); an empty list set on purpose is refused by the validation below.
+The ServiceAccounts the hub accepts tokens from, as a list:
+clusterAPIJoin.serviceAccounts, plus the ones clusterAPIJoin.radar installs Radar as.
+With nothing listed, it is what clusterAPIJoin.radar installs when that is on, and
+radar/radar (the Radar chart's default install) when it is off.
 */}}
 {{- define "radar-hub.clusterAPIJoinServiceAccounts" -}}
 {{- $caj := .Values.clusterAPIJoin | default dict -}}
-{{- if hasKey $caj "serviceAccounts" -}}
-{{- toJson ($caj.serviceAccounts | default list) -}}
+{{- $accounts := $caj.serviceAccounts | default list -}}
+{{- if include "radar-hub.installRadarEnabled" . -}}
+{{- range $sa := include "radar-hub.installRadarServiceAccounts" . | fromJsonArray -}}
+{{- if not (has $sa $accounts) -}}
+{{- $accounts = append $accounts $sa -}}
+{{- end -}}
+{{- end -}}
+{{- else if not $accounts -}}
+{{- $accounts = list "radar/radar" -}}
+{{- end -}}
+{{- toJson $accounts -}}
+{{- end }}
+
+{{/*
+Whether the chart installs Radar on the workload clusters. Returns "true" or
+"". The validation below refuses it without clusterAPIJoin.enabled.
+*/}}
+{{- define "radar-hub.installRadarEnabled" -}}
+{{- if ((.Values.clusterAPIJoin | default dict).radar | default dict).enabled -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
+Name of the HelmChartProxy object in each watched namespace.
+*/}}
+{{- define "radar-hub.installRadarName" -}}
+{{- printf "%s-install-radar" (include "radar-hub.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+Name of the ServiceAccount the Radar chart creates on a workload cluster. It
+repeats the Radar chart's own rule: the release name when that contains
+"radar" (or nameOverride), else <release>-radar; fullnameOverride and
+serviceAccount.name in clusterAPIJoin.radar.values win, as they do there. The chart's
+tests render the Radar chart to check the two agree.
+*/}}
+{{- define "radar-hub.installRadarServiceAccountName" -}}
+{{- $ir := (.Values.clusterAPIJoin | default dict).radar | default dict -}}
+{{- $values := $ir.values | default dict -}}
+{{- $sa := $values.serviceAccount | default dict -}}
+{{- $release := $ir.releaseName | default "radar" | toString -}}
+{{- $fullname := "" -}}
+{{- if $values.fullnameOverride -}}
+{{- $fullname = $values.fullnameOverride | toString | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
-{{- toJson (list "radar/radar") -}}
+{{- $name := $values.nameOverride | default "radar" | toString -}}
+{{- if contains $name $release -}}
+{{- $fullname = $release | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- $fullname = printf "%s-%s" $release $name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+{{- if and (hasKey $sa "create") (not $sa.create) -}}
+{{- $sa.name | default "default" | toString -}}
+{{- else -}}
+{{- $sa.name | default $fullname | toString -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+The namespace Radar is installed in on the workload clusters, for the Cluster
+objects of one watched namespace. Call with (dict "root" $ "namespace" <ns>).
+*/}}
+{{- define "radar-hub.installRadarNamespace" -}}
+{{- $ir := (.root.Values.clusterAPIJoin | default dict).radar | default dict -}}
+{{- if $ir.namespaceFromCluster -}}
+{{- .namespace -}}
+{{- else -}}
+{{- $ir.namespace | default "radar" | toString -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+The ServiceAccounts clusterAPIJoin.radar installs Radar as, each as
+<namespace>/<serviceaccount>, as a list.
+*/}}
+{{- define "radar-hub.installRadarServiceAccounts" -}}
+{{- $caj := .Values.clusterAPIJoin | default dict -}}
+{{- $name := include "radar-hub.installRadarServiceAccountName" . -}}
+{{- $accounts := list -}}
+{{- range $ns := $caj.namespaces | default list -}}
+{{- $sa := printf "%s/%s" (include "radar-hub.installRadarNamespace" (dict "root" $ "namespace" $ns)) $name -}}
+{{- if not (has $sa $accounts) -}}
+{{- $accounts = append $accounts $sa -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $accounts -}}
+{{- end }}
+
+{{/*
+The certificate Radar on the workload clusters must trust to reach the hub,
+as PEM: clusterAPIJoin.radar.caBundle when set, else the certificate in the chart's
+own web-tls Secret when that is the one hub.publicURL serves
+(web.tls.selfSigned without web.tls.existingSecret). Empty otherwise: the
+chart cannot read a certificate an Ingress, a Gateway or an existing Secret
+holds.
+*/}}
+{{- define "radar-hub.installRadarCABundle" -}}
+{{- $ir := (.Values.clusterAPIJoin | default dict).radar | default dict -}}
+{{- if $ir.caBundle -}}
+{{- $ir.caBundle | toString | trim -}}
+{{- else if and (include "radar-hub.webTLSIsPublic" .) (not .Values.web.tls.existingSecret) -}}
+{{- (include "radar-hub.webTLSCert" . | fromJson).crt | b64dec | trim -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Refuses an clusterAPIJoin.radar configuration that cannot work. Renders nothing.
+Called from radar-hub.clusterAPIJoinValidate.
+*/}}
+{{- define "radar-hub.installRadarValidate" -}}
+{{- $caj := .Values.clusterAPIJoin | default dict -}}
+{{- $ir := $caj.radar | default dict -}}
+{{- range $key := list "enabled" "namespaceFromCluster" -}}
+{{- if and (hasKey $ir $key) (not (kindIs "bool" (get $ir $key))) -}}
+{{- fail (printf "clusterAPIJoin.radar.%s must be true or false without quotes, got %q. With --set-string it becomes text; use --set clusterAPIJoin.radar.%s=true or false." $key (toString (get $ir $key)) $key) -}}
+{{- end -}}
+{{- end -}}
+{{- if $ir.enabled -}}
+{{- $prefix := "clusterAPIJoin.radar" -}}
+{{- if not $caj.enabled -}}
+{{- fail (printf "%s.enabled needs clusterAPIJoin.enabled=true: Radar is installed on the clusters in clusterAPIJoin.namespaces and joins the hub through Cluster API join" $prefix) -}}
+{{- end -}}
+{{- if $caj.allNamespaces -}}
+{{- fail (printf "%s can't be used with clusterAPIJoin.allNamespaces=true: the add-on object that installs Radar selects clusters in its own namespace only, so the chart needs one per namespace - list the namespaces in clusterAPIJoin.namespaces and set allNamespaces=false" $prefix) -}}
+{{- end -}}
+{{- $url := urlParse (.Values.hub.publicURL | toString) -}}
+{{- if or (ne $url.scheme "https") (include "radar-hub.publicURLIsLoopback" .) -}}
+{{- fail (printf "%s needs hub.publicURL to be an https address the workload clusters can reach, got %q: Radar on each cluster dials it and refuses plain http" $prefix (.Values.hub.publicURL | toString)) -}}
+{{- end -}}
+{{- $chart := $ir.chart | default dict -}}
+{{- if not (regexMatch "^(oci|https)://[^\\s]+$" ($chart.repoURL | default "" | toString)) -}}
+{{- fail (printf "%s.chart.repoURL is %q - give the repository that holds the Radar chart, starting with oci:// or https://, e.g. oci://ghcr.io/skyhook-io/charts" $prefix ($chart.repoURL | default "" | toString)) -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9._/]*[a-z0-9])?$" ($chart.name | default "" | toString)) -}}
+{{- fail (printf "%s.chart.name is %q - give the Radar chart's name in that repository, e.g. radar" $prefix ($chart.name | default "" | toString)) -}}
+{{- end -}}
+{{- $namespace := $ir.namespace | default "radar" | toString -}}
+{{- if and (not $ir.namespaceFromCluster) (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" $namespace)) -}}
+{{- fail (printf "%s.namespace is %q, which is not a namespace name - use lower-case letters, digits and \"-\". The add-on provider does not fill in templates in this field; to install Radar in the namespace named like each Cluster object's namespace, set %s.namespaceFromCluster=true" $prefix $namespace $prefix) -}}
+{{- end -}}
+{{- $release := $ir.releaseName | default "radar" | toString -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,51}[a-z0-9])?$" $release) -}}
+{{- fail (printf "%s.releaseName is %q - give a Helm release name: lower-case letters, digits and \"-\", at most 53 characters. The add-on provider does not fill in templates in this field" $prefix $release) -}}
+{{- end -}}
+{{- if not ($chart.version | default "" | toString) -}}
+{{- fail (printf "%s.chart.version is empty - set the Radar chart version to install on the clusters, e.g. --set-string %s.chart.version=1.24.2, or remove the setting to use the default. Radar 1.24.2 or later joins this way" $prefix $prefix) -}}
+{{- end -}}
+{{- $radarCloud := (($ir.values | default dict).cloud | default dict) -}}
+{{- range $key := list "clusterName" "clusterNamePrefix" "clusterNameSuffix" -}}
+{{- if hasKey $radarCloud $key -}}
+{{- fail (printf "%s.values sets cloud.%s, which Radar refuses when it joins with its ServiceAccount token: the hub names each cluster after its Cluster object. Remove cloud.%s from %s.values" $prefix $key $key $prefix) -}}
+{{- end -}}
+{{- end -}}
+{{- $saName := include "radar-hub.installRadarServiceAccountName" . -}}
+{{- if contains "{{" $saName -}}
+{{- fail (printf "%s.values sets Radar's ServiceAccount name to %q, which the add-on provider fills in per cluster. The hub accepts exact ServiceAccount names only - use a fixed fullnameOverride, nameOverride and serviceAccount.name" $prefix $saName) -}}
+{{- end -}}
 {{- end -}}
 {{- end }}
 
@@ -488,6 +644,9 @@ chart's other guards.
 {{- if and (hasKey $np "enabled") (not (kindIs "bool" $np.enabled)) -}}
 {{- fail (printf "clusterAPIJoin.networkPolicy.enabled must be true or false without quotes, got %q. With --set-string it becomes text; use --set clusterAPIJoin.networkPolicy.enabled=true or false." (toString $np.enabled)) -}}
 {{- end -}}
+{{- if not $caj.enabled -}}
+{{- include "radar-hub.installRadarValidate" . -}}
+{{- end -}}
 {{- if $caj.enabled -}}
 {{- $namespaces := $caj.namespaces | default list -}}
 {{- if and (not $namespaces) (not $caj.allNamespaces) -}}
@@ -509,10 +668,8 @@ chart's other guards.
 {{- end -}}
 {{- $_ := set $seen $ns true -}}
 {{- end -}}
+{{- include "radar-hub.installRadarValidate" . -}}
 {{- $serviceAccounts := include "radar-hub.clusterAPIJoinServiceAccounts" . | fromJsonArray -}}
-{{- if not $serviceAccounts -}}
-{{- fail "clusterAPIJoin.serviceAccounts is empty, so no cluster could join - list the ServiceAccount Radar runs as in the workload clusters, as <namespace>/<serviceaccount>, e.g. radar/radar" -}}
-{{- end -}}
 {{- range $i, $sa := $serviceAccounts -}}
 {{- if not (kindIs "string" $sa) -}}
 {{- fail (printf "clusterAPIJoin.serviceAccounts[%d] must be <namespace>/<serviceaccount>, e.g. radar/radar, got %v" $i $sa) -}}

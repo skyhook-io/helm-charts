@@ -847,16 +847,19 @@ tests:
       - failedTemplate:
           errorPattern: "clusterAPIJoin.namespaces lists \"capi-a\" twice"
 
-  - it: refuses an empty serviceAccounts list
-    template: templates/secret.yaml
+  - it: accepts radar/radar when nothing is listed and clusterAPIJoin.radar is off
+    template: templates/deployment-hub.yaml
     values:
       - values/required-base.yaml
       - values/cluster-api-join.yaml
     set:
       clusterAPIJoin.serviceAccounts: []
     asserts:
-      - failedTemplate:
-          errorPattern: "clusterAPIJoin.serviceAccounts is empty"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: radar/radar
 
   - it: refuses a ServiceAccount without a namespace
     template: templates/secret.yaml

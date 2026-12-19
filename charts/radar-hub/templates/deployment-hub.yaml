@@ -496,6 +496,12 @@ spec:
             - name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES_FROM_CLUSTER_API
               value: "true"
             {{- end }}
+            {{- if include "radar-hub.installRadarEnabled" . }}
+            {{- /* The chart sets the Radar version on these clusters, so the
+                   hub offers no in-app Radar upgrade for them. */}}
+            - name: HUB_CLUSTER_API_JOIN_INSTALLS_RADAR
+              value: "true"
+            {{- end }}
             {{- end }}
             {{- if include "radar-hub.webTLSIsPublic" . }}
             {{- /* The certificate that serves the hub's public address,

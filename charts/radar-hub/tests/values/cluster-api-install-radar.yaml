@@ -1,0 +1,10 @@
+image:
+  hub:
+    tag: "1.18.1"
+clusterAPIJoin:
+  enabled: true
+  namespaces:
+    - capi-a
+    - capi-b
+  radar:
+    enabled: true

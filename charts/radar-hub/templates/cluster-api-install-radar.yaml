@@ -1,0 +1,75 @@
+{{/*
+Installs Radar on Cluster API workload clusters. Nothing here renders unless
+clusterAPIJoin.radar.enabled.
+
+The chart does not install anything itself. It creates HelmChartProxy objects
+for the Cluster API Add-on Provider for Helm, which installs the Radar chart
+on every selected cluster, upgrades it when these values change, and removes
+it when a cluster is no longer selected or the object is deleted. The provider
+selects clusters in the object's own namespace only, so there is one object
+per watched namespace.
+
+The provider fills in Go templates in valuesTemplate for each cluster, e.g.
+{{ "{{ .Cluster.metadata.name }}" }}. Helm does not: values pass through
+toYaml as plain text. The other fields are not templated.
+*/}}
+{{- if include "radar-hub.installRadarEnabled" . }}
+{{- /* Helm lists kinds only when it has asked a cluster, so this refuses a
+       real install on a cluster without the provider and lets `helm template`
+       through. */}}
+{{- if and (.Capabilities.APIVersions.Has "v1/ConfigMap") (not (.Capabilities.APIVersions.Has "addons.cluster.x-k8s.io/v1alpha1/HelmChartProxy")) }}
+{{- fail "clusterAPIJoin.radar needs the Cluster API Add-on Provider for Helm on this cluster, and its HelmChartProxy kind (addons.cluster.x-k8s.io/v1alpha1) is not there. Install the provider (clusterctl init --addon helm), or set clusterAPIJoin.radar.enabled=false and install Radar on the clusters yourself" }}
+{{- end }}
+{{- $caj := .Values.clusterAPIJoin }}
+{{- $ir := $caj.radar }}
+{{- $chart := $ir.chart | default dict }}
+{{- /* What the chart fills in. clusterAPIJoin.radar.values is merged over it. */}}
+{{- /* No cloud.clusterName: the hub names each cluster after its Cluster
+       object, and the Radar chart refuses a name in this mode. */}}
+{{- $cloud := dict "enabled" true "hubURL" (include "radar-hub.publicURLNormalized" .) "enrollment" (dict "serviceAccountToken" (dict "enabled" true)) }}
+{{- with include "radar-hub.installRadarCABundle" . }}
+{{- $_ := set $cloud "caBundle" (printf "%s\n" .) }}
+{{- end }}
+{{- /* The hub's settings own Radar's version on these clusters, so Radar
+       never upgrades itself. */}}
+{{- $values := mergeOverwrite (dict "cloud" $cloud "disableSelfUpgrade" true) (deepCopy ($ir.values | default dict)) }}
+{{- range $ns := $caj.namespaces }}
+---
+apiVersion: addons.cluster.x-k8s.io/v1alpha1
+kind: HelmChartProxy
+metadata:
+  name: {{ include "radar-hub.installRadarName" $ }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "radar-hub.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: install-radar
+spec:
+  {{- /* An empty selector selects every Cluster in this namespace. */}}
+  {{- if $ir.clusterSelector }}
+  clusterSelector:
+    {{- toYaml $ir.clusterSelector | nindent 4 }}
+  {{- else }}
+  clusterSelector: {}
+  {{- end }}
+  repoURL: {{ $chart.repoURL | quote }}
+  chartName: {{ $chart.name | quote }}
+  version: {{ $chart.version | quote }}
+  namespace: {{ include "radar-hub.installRadarNamespace" (dict "root" $ "namespace" $ns) | quote }}
+  releaseName: {{ $ir.releaseName | default "radar" | quote }}
+  {{- if $chart.credentialsSecret }}
+  credentials:
+    secret:
+      name: {{ $chart.credentialsSecret | quote }}
+    {{- with $chart.credentialsSecretKey }}
+    key: {{ . | quote }}
+    {{- end }}
+  {{- end }}
+  {{- with $chart.caSecret }}
+  tlsConfig:
+    caSecret:
+      name: {{ . | quote }}
+  {{- end }}
+  valuesTemplate: |
+    {{- toYaml $values | nindent 4 }}
+{{- end }}
+{{- end }}

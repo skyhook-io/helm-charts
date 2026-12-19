@@ -624,11 +624,13 @@ clusterAPIJoin:
   approval: auto
   # Whether a cluster that joins this way starts out trusted.
   trustByDefault: false
-  # The ServiceAccounts Radar runs as in the workload clusters, each as
-  # <namespace>/<serviceaccount>. Only tokens of these are accepted. Exact
-  # names, no wildcards, and never a ServiceAccount named "default".
-  serviceAccounts:
-    - radar/radar
+  # ServiceAccounts Radar runs as in the workload clusters, each as
+  # <namespace>/<serviceaccount>. Only these tokens join. Exact names, no
+  # wildcards, never "default". The hub always accepts the one
+  # clusterAPIJoin.radar installs when that is on, and radar/radar (the Radar
+  # chart's default) when it is off and this list is empty. List an install
+  # here only when you run Radar under another namespace or name.
+  serviceAccounts: []
   # Token issuers the hub accepts, exact match. Empty keeps the hub's default,
   # https://kubernetes.default.svc.cluster.local, which kubeadm clusters use.
   issuers: []
@@ -725,6 +727,66 @@ clusterAPIJoin:
     # any address on the ports above: the policy then limits ports, not
     # destinations. List the control-plane addresses to limit destinations too.
     apiServerCIDRs: []
+  # Install Radar on the workload clusters, so nobody installs it cluster by
+  # cluster. Needs the Cluster API Add-on Provider for Helm on this cluster
+  # (clusterctl init --addon helm). The chart creates one HelmChartProxy in
+  # each namespace of clusterAPIJoin.namespaces; the provider installs the
+  # Radar chart on the clusters there, and Radar joins this hub with its
+  # ServiceAccount token. Not with allNamespaces.
+  #
+  # Turning this off, uninstalling the hub, removing a namespace from the
+  # list, or a cluster no longer matching the selector removes Radar from
+  # those clusters. The README has the details.
+  radar:
+    enabled: false
+    # Which clusters get Radar, as a Kubernetes label selector on the Cluster
+    # objects (matchLabels, matchExpressions). Empty = every cluster in the
+    # watched namespaces.
+    clusterSelector: {}
+    chart:
+      # Where the Radar chart is: an OCI registry path (oci://...) or a Helm
+      # repository (https://...), without the chart name. The provider
+      # refuses plain http.
+      repoURL: oci://ghcr.io/skyhook-io/charts
+      name: radar
+      # The Radar chart version to install. Radar 1.24.2 or later joins this
+      # way. Changing it upgrades every selected cluster at once.
+      # A range also works: 1.24.x follows new patch releases and 1.x new
+      # minor releases. The provider then upgrades every selected cluster on
+      # its own once a matching release is out, with nobody approving it.
+      # Prefer an exact version unless you want that.
+      version: "1.24.2"
+      # For a private registry: name of a Secret that must exist in every
+      # watched namespace, holding registry credentials in the file format of
+      # `helm registry login` (docker config.json). OCI repositories only.
+      credentialsSecret: ""
+      # Key in that Secret. Empty = config.json.
+      credentialsSecretKey: ""
+      # For a registry with a private certificate: name of a Secret in every
+      # watched namespace with the CA certificate under the key ca.crt.
+      caSecret: ""
+    # Namespace Radar is installed in on each workload cluster. Created when
+    # missing.
+    namespace: radar
+    # Install Radar in the namespace named like the Cluster object's
+    # namespace on this cluster, instead of `namespace` above.
+    namespaceFromCluster: false
+    # Helm release name of Radar on each workload cluster. Radar's
+    # ServiceAccount is named after it.
+    releaseName: radar
+    # PEM certificate (or CA) Radar must trust to reach hub.publicURL. Leave
+    # empty when that address has a publicly trusted certificate, and with
+    # web.tls.selfSigned, where the chart passes the certificate it holds.
+    # Set it when an Ingress, a Gateway or web.tls.existingSecret serves a
+    # private certificate: the chart cannot read those.
+    caBundle: ""
+    # Extra values for the Radar chart, merged over what this chart fills in
+    # (cloud.enabled, cloud.hubURL, cloud.enrollment.serviceAccountToken.enabled,
+    # cloud.caBundle, disableSelfUpgrade: true). The hub names each cluster after its Cluster object, so
+    # cloud.clusterName and its prefix and suffix are refused. The provider
+    # fills in Go templates per cluster, e.g. "{{ .Cluster.metadata.name }}".
+    # Write them in a values file, quoted when the value starts with {{.
+    values: {}
 
 # ---------------------------------------------------------------------------
 # Auth
