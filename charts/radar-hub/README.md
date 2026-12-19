@@ -306,8 +306,8 @@ this feature.
 
 - People who are already signed in sign out and in again once to open a
   cluster that got its audience after they signed in.
-- A cluster with no value in any of the places gets no token, and the hub
-  answers 403 for it. Set the annotation, the label or the field for that
+- A cluster with no value in any of the places gets no token, so people can't
+  open it from the hub. Set the annotation, the label or the field for that
   cluster.
 - `auth.oidc.clusterAudiences` still works. A cluster listed there keeps that
   entry, whatever the controller reads for it.
@@ -365,7 +365,7 @@ does not do:
 - It adds one entry to one list. It never removes or reorders other entries
   and never changes another field.
 - If the owner writes the list back without the entry, the controller adds it
-  again, at most once every 30 seconds for one object.
+  again.
 - It does not create the list. An object with no such field, a field that is
   not a list of strings, or no object with that name is left alone and
   logged once as `the trusted peer is not added for a cluster`. The cluster's
@@ -383,21 +383,16 @@ that one namespace, through a Role and RoleBinding there. RBAC can't limit
 this to some object names, so the controller can patch every object of that
 resource in that namespace.
 
-**Who you trust, again.** With this on, whoever can write the `fromObject`
-field, on an object in a watched namespace that has the same name as a
-Cluster with a published key, can name any object of this resource in this
-namespace. The controller makes the hub a trusted peer of it. The hub then
-asks the identity provider for that client's tokens for people who open the
-cluster, and sends them to that cluster's Radar. The identity provider's
-trusted peer list no longer limits which clients the hub can ask for; write
-access to that one field does. Two things keep it narrow, and both are yours
-to set up:
+**Who you trust, again.** With this on, anyone who can write the `fromObject`
+field can make the hub a trusted peer of any client object in
+`trustedPeer.namespace`, and the hub then sends that client's tokens to the
+cluster. To keep that narrow:
 
-- Read a field that only a platform controller writes. A status field, on a
-  resource whose status only that controller can update, is the usual choice.
-  A `spec` field that people edit gives each of them this power.
+- Read a field only a platform controller writes, such as a status field on a
+  resource whose status only that controller can update. A `spec` field that
+  people edit gives each of them this power.
 - Keep only cluster clients in `trustedPeer.namespace`. The controller can't
-  tell a cluster's client from any other object of that resource there.
+  tell a cluster's client from any other object there.
 
 ### What the chart creates
 
