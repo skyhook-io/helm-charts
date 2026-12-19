@@ -560,6 +560,77 @@ note_has   "access token with its audience"       'Relayed token: the access tok
 note_lacks "no relayed token outside token mode"  'Relayed token' --set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s
 if notes "${ING[@]}" | grep -qF "In-cluster agent address"; then printf '  FAIL  %-46s present but must not be\n' "no in-cluster address without a listener"; fails=$((fails+1))
 else printf '  ok    %-46s absent\n' "no in-cluster address without a listener"; fi
+# A path in hub.publicURL puts the whole hub under it. Every URL and route the
+# chart builds has to carry it, and a URL with no path has to render as it
+# always did.
+echo "a path in hub.publicURL"
+HP=(--set hub.publicURL=https://x.example/hub/)
+OIDCP=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s)
+MCPP=("${OIDCP[@]}" --set auth.oidc.mcpOAuth.enabled=true)
+INGH=(--set ingress.enabled=true --set 'ingress.hosts[0].host=x.example')
+RT=(--set httpRoute.enabled=true --set 'httpRoute.parentRefs[0].name=gw')
+refuses() { # refuses <description> <fixed string in the error> <extra args...>
+  local desc="$1" want="$2" out; shift 2
+  out=$(helm template t . "${BASE[@]}" "$@" 2>&1)
+  if [ $? -ne 0 ] && grep -qF -- "$want" <<<"$out"; then printf '  ok    %-46s %s\n' "$desc" refuse
+  else printf '  FAIL  %-46s want a refusal saying: %s\n        got: %s\n' "$desc" "$want" "$(head -c 200 <<<"$out")"; fails=$((fails+1)); fi
+}
+envis "public URL drops the trailing slash"      RADAR_HUB_PUBLIC_URL https://x.example/hub "${HP[@]}"
+envis "frontend URL carries the path"            HUB_FRONTEND_URL https://x.example/hub "${HP[@]}"
+envis "allowed origins never carry the path"     HUB_ALLOWED_ORIGINS https://x.example "${HP[@]}"
+envis "allowed origins keep the port"            HUB_ALLOWED_ORIGINS https://x.example:8443 --set hub.publicURL=https://x.example:8443/hub
+envis "OIDC callback is under the path"          RADAR_HUB_OIDC_CALLBACK_URL https://x.example/hub/api/auth/oidc/callback "${HP[@]}" "${OIDCP[@]}"
+envis "in-cluster agent URL is under the path"   RADAR_HUB_IN_CLUSTER_AGENT_URL wss://t-radar-hub-web.default.svc.cluster.local/hub/agent "${HP[@]}" --set web.tls.inCluster=true
+envis "HUB_SELF_URL stays without the path"      HUB_SELF_URL http://t-radar-hub-hub.default.svc.cluster.local:8080 "${HP[@]}"
+envis "web gets HUB_BASE_PATH"                   HUB_BASE_PATH /hub "${HP[@]}"
+envis "nested path"                              HUB_BASE_PATH /tools/hub --set hub.publicURL=https://x.example/tools/hub
+has   "web probes are under the path"            '^ +path: /hub/$' "${HP[@]}" --show-only templates/deployment-web.yaml
+lacks "web probes leave / alone"                 '^ +path: /$' "${HP[@]}" --show-only templates/deployment-web.yaml
+has   "hub probes stay on /healthz"              '^ +path: /healthz$' "${HP[@]}" --show-only templates/deployment-hub.yaml
+has   "Ingress routes the path by default"       '^ +- path: /hub$' "${HP[@]}" "${INGH[@]}" --show-only templates/ingress.yaml
+lacks "Ingress adds no metadata path without MCP" 'well-known' "${HP[@]}" "${INGH[@]}" "${OIDCP[@]}" --show-only templates/ingress.yaml
+has   "Ingress + MCP: metadata path"             '^ +- path: /\.well-known/oauth-protected-resource/hub$' "${HP[@]}" "${INGH[@]}" "${MCPP[@]}" --show-only templates/ingress.yaml
+has   "Ingress + MCP: metadata path for /mcp"    '^ +- path: /\.well-known/oauth-protected-resource/hub/mcp$' "${HP[@]}" "${INGH[@]}" "${MCPP[@]}" --show-only templates/ingress.yaml
+lacks "Ingress: listed paths get nothing added"  '/hub|well-known' "${HP[@]}" "${ING[@]}" "${MCPP[@]}" --show-only templates/ingress.yaml
+has   "HTTPRoute routes the path by default"     '^ +value: /hub$' "${HP[@]}" "${RT[@]}" --show-only templates/httproute.yaml
+lacks "HTTPRoute adds no metadata path without MCP" 'well-known' "${HP[@]}" "${RT[@]}" "${OIDCP[@]}" --show-only templates/httproute.yaml
+has   "HTTPRoute + MCP: metadata path"           '^ +value: /\.well-known/oauth-protected-resource/hub$' "${HP[@]}" "${RT[@]}" "${MCPP[@]}" --show-only templates/httproute.yaml
+has   "HTTPRoute + MCP: metadata path for /mcp"  '^ +value: /\.well-known/oauth-protected-resource/hub/mcp$' "${HP[@]}" "${RT[@]}" "${MCPP[@]}" --show-only templates/httproute.yaml
+lacks "HTTPRoute: custom rules replace the default" '/hub|well-known' "${HP[@]}" "${RT[@]}" "${MCPP[@]}" --show-only templates/httproute.yaml --set 'httpRoute.rules[0].backendRefs[0].name=mine' --set 'httpRoute.rules[0].backendRefs[0].port=80'
+note_has   "notes print the URL to open"         'https://x.example/hub/' "${HP[@]}"
+note_has   "notes print the OIDC callback"       'OIDC callback: https://x.example/hub/api/auth/oidc/callback' "${HP[@]}" "${OIDCP[@]}"
+note_has   "notes print the in-cluster address"  'wss://t-radar-hub-web.default.svc.cluster.local/hub/agent' "${HP[@]}" --set web.tls.inCluster=true
+note_has   "port-forward: open the path"         'Then open https://localhost:8443/hub/.' --set hub.publicURL=https://localhost:8443/hub "${SS[@]}"
+note_lacks "notes never print a double slash"    'hub//' "${HP[@]}" "${OIDCP[@]}"
+refuses "path + query"                           'hub.publicURL must stop after the path' --set 'hub.publicURL=https://x.example/hub?a=1'
+refuses "path + fragment"                        'hub.publicURL must stop after the path' --set 'hub.publicURL=https://x.example/hub#a'
+refuses "path + user name"                       'hub.publicURL must stop after the path' --set 'hub.publicURL=https://me@x.example/hub'
+for url in 'https://x.example/hub$' 'https://x.example/my hub' 'https://x.example/h%75b' 'https://x.example/hub/../a' 'https://x.example/./hub' 'https://x.example/a//b'; do
+  refuses "$url"                                 'has a path the hub cannot be served under' --set "hub.publicURL=$url"
+done
+refuses "listed Ingress path elsewhere"          'none of them routes /hub' "${HP[@]}" "${INGH[@]}" --set 'ingress.hosts[0].paths[0].path=/other' --set 'ingress.hosts[0].paths[0].pathType=Prefix'
+refuses "listed Exact path at the hub's path"    'none of them routes /hub' "${HP[@]}" "${INGH[@]}" --set 'ingress.hosts[0].paths[0].path=/hub' --set 'ingress.hosts[0].paths[0].pathType=Exact'
+check   "listed Prefix / covers the path"        render "${HP[@]}" "${ING[@]}"
+check   "ImplementationSpecific is not judged"   render "${HP[@]}" "${INGH[@]}" --set 'ingress.hosts[0].paths[0].path=/other' --set 'ingress.hosts[0].paths[0].pathType=ImplementationSpecific'
+refuses "callback URL outside the path"          'auth.oidc.callbackURL must be under /hub' "${HP[@]}" "${OIDCP[@]}" --set auth.oidc.callbackURL=https://x.example/api/auth/oidc/callback
+check   "callback URL under the path"            render "${HP[@]}" "${OIDCP[@]}" --set auth.oidc.callbackURL=https://sso.example/hub/api/auth/oidc/callback
+check   "callback URL from the pod environment"  render "${HP[@]}" "${OIDCP[@]}" --set 'auth.oidc.callbackURL=$(CALLBACK_URL)'
+
+echo "a hub.publicURL with no path renders as written"
+envis "trailing slash is passed on"              RADAR_HUB_PUBLIC_URL https://x.example/ --set hub.publicURL=https://x.example/
+envis "trailing slash stays in the origins"      HUB_ALLOWED_ORIGINS https://x.example/ --set hub.publicURL=https://x.example/
+envis "OIDC callback"                            RADAR_HUB_OIDC_CALLBACK_URL https://x.example/api/auth/oidc/callback "${OIDCP[@]}"
+lacks "web gets no HUB_BASE_PATH"                'name: HUB_BASE_PATH'
+lacks "no HUB_BASE_PATH for a trailing slash"    'name: HUB_BASE_PATH' --set hub.publicURL=https://x.example/
+has   "web probes hit /"                         '^ +path: /$' --show-only templates/deployment-web.yaml
+has   "Ingress without paths routes /"           '^ +- path: /$' "${INGH[@]}" --show-only templates/ingress.yaml
+lacks "Ingress + MCP adds nothing"               'well-known' "${INGH[@]}" "${MCPP[@]}" --show-only templates/ingress.yaml
+has   "HTTPRoute routes /"                       '^ +value: /$' "${RT[@]}" --show-only templates/httproute.yaml
+lacks "HTTPRoute + MCP adds nothing"             'well-known' "${RT[@]}" "${MCPP[@]}" --show-only templates/httproute.yaml
+check "a query is not judged"                    render --set 'hub.publicURL=https://x.example/?a=1'
+check "a user name is not judged"                render --set 'hub.publicURL=https://me@x.example'
+check "any listed Ingress path renders"          render "${INGH[@]}" --set 'ingress.hosts[0].paths[0].path=/other' --set 'ingress.hosts[0].paths[0].pathType=Exact'
+check "any callback URL renders"                 render "${OIDCP[@]}" --set auth.oidc.callbackURL=https://other.example/cb
 rm -rf "$scratch"
 
 echo "white-label logos"

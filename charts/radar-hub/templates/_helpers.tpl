@@ -132,7 +132,8 @@ that happens to already exist under a generic name.
 Hub URL as resolved from OUTSIDE the release namespace. HUB_SELF_URL is the
 back-channel the sandbox pod dials for the MCP tunnel, so unlike publicURL it
 must be an in-cluster FQDN, and unlike the bundled Postgres DSN it cannot be a
-bare Service name.
+bare Service name. It never carries radar-hub.basePath: the hub adds that
+itself.
 */}}
 {{- define "radar-hub.hubSelfURL" -}}
 {{- printf "http://%s.%s.svc.%s:%d" (include "radar-hub.hubName" .) .Release.Namespace .Values.clusterDomain (int .Values.service.hub.port) -}}
@@ -207,6 +208,60 @@ IPv6 host keeps its brackets. The port falls back to the scheme default.
 {{- end }}
 
 {{/*
+The path the hub is served under: the path part of hub.publicURL without a
+trailing slash. "/hub" for https://example.com/hub, "" for a URL with no path.
+The hub and the web image apply the same rule, so every URL and route in this
+chart that carries the path takes it from here.
+*/}}
+{{- define "radar-hub.basePath" -}}
+{{- $u := urlParse .Values.hub.publicURL -}}
+{{- if $u.host -}}
+{{- regexReplaceAll "/+$" $u.path "" -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+hub.publicURL as the hub reads it. With a path it is scheme://host plus
+radar-hub.basePath, so nothing appended to it starts with "//". With no path
+it is the value as written.
+*/}}
+{{- define "radar-hub.publicURLNormalized" -}}
+{{- $basePath := include "radar-hub.basePath" . -}}
+{{- if $basePath -}}
+{{- $u := urlParse .Values.hub.publicURL -}}
+{{- printf "%s://%s%s" $u.scheme $u.host $basePath -}}
+{{- else -}}
+{{- .Values.hub.publicURL -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+The origin browsers send for hub.publicURL: scheme://host[:port], never the
+path. The hub compares it with the Origin header. With no path it is the value
+as written.
+*/}}
+{{- define "radar-hub.publicURLOrigin" -}}
+{{- if include "radar-hub.basePath" . -}}
+{{- $u := urlParse .Values.hub.publicURL -}}
+{{- printf "%s://%s" $u.scheme $u.host -}}
+{{- else -}}
+{{- .Values.hub.publicURL -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Whether MCP clients are sent to the RFC 9728 metadata address for a hub under
+a path. That address is /.well-known/oauth-protected-resource followed by the
+path, so it sits outside the path and the Ingress or HTTPRoute has to route it
+separately. Returns "true" or "".
+*/}}
+{{- define "radar-hub.mcpMetadataOutsideBasePath" -}}
+{{- if and .Values.auth.oidc.mcpOAuth.enabled (include "radar-hub.basePath" .) -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
 Whether hub.publicURL names this machine: localhost, a *.localhost name,
 127.x.x.x, [::1], or the unspecified 0.0.0.0 and [::], with any port. Such a
 hub has no public address and is opened with kubectl port-forward. The hub
@@ -268,16 +323,18 @@ In-cluster DNS name of the web Service.
 
 {{/*
 Address a Radar agent in this cluster dials to reach the hub: the web
-Service's self-signed https port, by in-cluster FQDN. Only meaningful when
+Service's self-signed https port, by in-cluster FQDN, under
+radar-hub.basePath like the public agent address. Only meaningful when
 radar-hub.inClusterTLS is on, because the plain-http port carries no wss.
 */}}
 {{- define "radar-hub.inClusterAgentURL" -}}
 {{- $port := int (.Values.service.web.tlsPort | default 443) -}}
 {{- $host := include "radar-hub.webServiceFQDN" . -}}
+{{- $basePath := include "radar-hub.basePath" . -}}
 {{- if eq $port 443 -}}
-{{- printf "wss://%s/agent" $host -}}
+{{- printf "wss://%s%s/agent" $host $basePath -}}
 {{- else -}}
-{{- printf "wss://%s:%d/agent" $host $port -}}
+{{- printf "wss://%s:%d%s/agent" $host $port $basePath -}}
 {{- end -}}
 {{- end }}
 
