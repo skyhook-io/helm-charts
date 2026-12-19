@@ -691,7 +691,7 @@
           "properties": {
             "enabled": {
               "type": "boolean",
-              "description": "Install Radar on the selected clusters. Needs clusterAPIJoin.enabled with namespaces, the add-on provider, and chart.version."
+              "description": "Install Radar on the selected clusters. Needs clusterAPIJoin.enabled with namespaces and the add-on provider."
             },
             "clusterSelector": {
               "type": "object",
@@ -751,7 +751,7 @@
                 },
                 "version": {
                   "type": "string",
-                  "description": "Radar chart version, e.g. 1.24.2, or a range such as 1.24.x or 1.x. Required."
+                  "description": "Radar chart version, e.g. 1.24.2, or a range such as 1.24.x or 1.x. Default 1.24.2."
                 },
                 "credentialsSecret": {
                   "type": "string",

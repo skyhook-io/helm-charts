@@ -541,7 +541,8 @@ check "a patch range as the version"            render "${CAJNS[@]}" --set clust
 check "a minor range as the version"            render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set-string 'clusterAPIJoin.radar.chart.version=^1.24.2'
 check "without clusterAPIJoin.enabled"          refuse --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.2
 check "with allNamespaces"                      refuse "${CAJALL[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.2
-check "without a chart version"                 refuse "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true
+check "the default chart version"               render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true
+check "an empty chart version"                  refuse "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set-string clusterAPIJoin.radar.chart.version=
 check "a plain http chart repository"           refuse "${IR[@]}" --set clusterAPIJoin.radar.chart.repoURL=http://charts.internal
 check "an http hub address"                     refuse "${IR[@]}" --set hub.publicURL=http://hub.example.com
 check "a localhost hub address"                 refuse "${IR[@]}" --set hub.publicURL=https://localhost:8443 --set web.tls.selfSigned=true

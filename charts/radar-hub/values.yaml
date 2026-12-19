@@ -749,14 +749,13 @@ clusterAPIJoin:
       # refuses plain http.
       repoURL: oci://ghcr.io/skyhook-io/charts
       name: radar
-      # Required. The Radar chart version to install, e.g. 1.24.2. It must be
-      # a release whose chart has cloud.enrollment.clusterToken. Changing it
-      # upgrades every selected cluster at once.
+      # The Radar chart version to install. Radar 1.24.2 or later joins this
+      # way. Changing it upgrades every selected cluster at once.
       # A range also works: 1.24.x follows new patch releases and 1.x new
       # minor releases. The provider then upgrades every selected cluster on
       # its own once a matching release is out, with nobody approving it.
       # Prefer an exact version unless you want that.
-      version: ""
+      version: "1.24.2"
       # For a private registry: name of a Secret that must exist in every
       # watched namespace, holding registry credentials in the file format of
       # `helm registry login` (docker config.json). OCI repositories only.

@@ -488,13 +488,27 @@ tests:
       - failedTemplate:
           errorPattern: "needs hub.publicURL to be an https address"
 
-  - it: refuses to install without a Radar chart version
+  - it: installs Radar 1.24.2 when no version is set
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+    asserts:
+      - equal:
+          path: spec.version
+          value: 1.24.2
+
+  - it: refuses an empty Radar chart version
     template: templates/secret.yaml
     values:
       - values/required-base.yaml
       - values/cluster-api-join.yaml
     set:
       clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.chart.version: ""
     asserts:
       - failedTemplate:
           errorPattern: "clusterAPIJoin.radar.chart.version is empty"

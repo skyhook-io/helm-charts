@@ -8,5 +8,3 @@ clusterAPIJoin:
     - capi-b
   radar:
     enabled: true
-    chart:
-      version: 1.24.2

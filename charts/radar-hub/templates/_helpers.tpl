@@ -576,7 +576,7 @@ Called from radar-hub.clusterAPIJoinValidate.
 {{- fail (printf "%s.releaseName is %q - give a Helm release name: lower-case letters, digits and \"-\", at most 53 characters. The add-on provider does not fill in templates in this field" $prefix $release) -}}
 {{- end -}}
 {{- if not ($chart.version | default "" | toString) -}}
-{{- fail (printf "%s.chart.version is empty - set the Radar chart version to install on the clusters, e.g. --set-string %s.chart.version=<version>. It must be a Radar release whose chart has cloud.enrollment.clusterToken; this chart does not carry a default yet" $prefix $prefix) -}}
+{{- fail (printf "%s.chart.version is empty - set the Radar chart version to install on the clusters, e.g. --set-string %s.chart.version=1.24.2, or remove the setting to use the default. Radar 1.24.2 or later joins this way" $prefix $prefix) -}}
 {{- end -}}
 {{- $saName := include "radar-hub.installRadarServiceAccountName" . -}}
 {{- if contains "{{" $saName -}}

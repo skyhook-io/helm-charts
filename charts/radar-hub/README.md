@@ -242,8 +242,6 @@ You need:
   some platforms ship it). The chart refuses to install without it.
 - `clusterAPIJoin.namespaces`. It does not work with `allNamespaces`.
 - An `https` `hub.publicURL` that the workload clusters can reach.
-- A Radar chart version that has `cloud.enrollment.clusterToken`, in
-  `clusterAPIJoin.radar.chart.version`. The chart has no default for it yet.
 
 ```yaml
 clusterAPIJoin:
@@ -252,8 +250,6 @@ clusterAPIJoin:
     - clusters-prod
   radar:
     enabled: true
-    chart:
-      version: <Radar chart version>
 ```
 
 What happens: the chart creates one `HelmChartProxy` object in each watched
@@ -300,7 +296,8 @@ the namespace named like the Cluster object's namespace on the management
 cluster, for platforms that keep a cluster's add-ons there.
 
 **Versions.** `chart.version` is the Radar chart version on every selected
-cluster. To upgrade Radar, change it and upgrade the hub release: the provider
+cluster. It defaults to 1.24.2. Radar 1.24.2 or later joins this way. To
+upgrade Radar, change it and upgrade the hub release: the provider
 upgrades every selected cluster at once, with nobody approving each one.
 
 The hub's Clusters page offers no upgrade button for clusters that joined
