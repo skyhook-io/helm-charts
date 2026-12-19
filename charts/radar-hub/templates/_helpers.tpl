@@ -453,7 +453,7 @@ true
 {{- end }}
 
 {{/*
-Name of the HelmChartProxy objects. A group's name is appended to it.
+Name of the HelmChartProxy object in each watched namespace.
 */}}
 {{- define "radar-hub.installRadarName" -}}
 {{- printf "%s-install-radar" (include "radar-hub.fullname" .) | trunc 63 | trimSuffix "-" }}
@@ -537,24 +537,6 @@ holds.
 {{- end }}
 
 {{/*
-The groups of clusters Radar is installed on, as a list of name, selector and
-version. Without clusterAPIJoin.radar.groups it is one unnamed group: clusterSelector
-and chart.version.
-*/}}
-{{- define "radar-hub.installRadarGroups" -}}
-{{- $ir := (.Values.clusterAPIJoin | default dict).radar | default dict -}}
-{{- $chart := $ir.chart | default dict -}}
-{{- $groups := list -}}
-{{- range $group := $ir.groups | default list -}}
-{{- $groups = append $groups (dict "name" ($group.name | toString) "clusterSelector" ($group.clusterSelector | default dict) "version" ($group.version | default $chart.version | default "" | toString)) -}}
-{{- end -}}
-{{- if not $groups -}}
-{{- $groups = list (dict "name" "" "clusterSelector" ($ir.clusterSelector | default dict) "version" ($chart.version | default "" | toString)) -}}
-{{- end -}}
-{{- toJson $groups -}}
-{{- end }}
-
-{{/*
 Refuses an clusterAPIJoin.radar configuration that cannot work. Renders nothing.
 Called from radar-hub.clusterAPIJoinValidate.
 */}}
@@ -593,28 +575,8 @@ Called from radar-hub.clusterAPIJoinValidate.
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,51}[a-z0-9])?$" $release) -}}
 {{- fail (printf "%s.releaseName is %q - give a Helm release name: lower-case letters, digits and \"-\", at most 53 characters. The add-on provider does not fill in templates in this field" $prefix $release) -}}
 {{- end -}}
-{{- $groups := $ir.groups | default list -}}
-{{- if and $groups $ir.clusterSelector -}}
-{{- fail (printf "%s.clusterSelector and %s.groups are both set, and a cluster must be selected by one of them only - move the selector into a group, or remove the groups" $prefix $prefix) -}}
-{{- end -}}
-{{- $seen := dict -}}
-{{- range $i, $group := $groups -}}
-{{- if not (kindIs "map" $group) -}}
-{{- fail (printf "%s.groups[%d] must be a map with name, clusterSelector and version" $prefix $i) -}}
-{{- end -}}
-{{- $groupName := $group.name | default "" | toString -}}
-{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,18}[a-z0-9])?$" $groupName) -}}
-{{- fail (printf "%s.groups[%d].name is %q - give each group a short name of lower-case letters, digits and \"-\", at most 20 characters, e.g. canary" $prefix $i $groupName) -}}
-{{- end -}}
-{{- if hasKey $seen $groupName -}}
-{{- fail (printf "%s.groups names %q twice - give each group its own name" $prefix $groupName) -}}
-{{- end -}}
-{{- $_ := set $seen $groupName true -}}
-{{- end -}}
-{{- range $i, $group := include "radar-hub.installRadarGroups" . | fromJsonArray -}}
-{{- if not $group.version -}}
+{{- if not ($chart.version | default "" | toString) -}}
 {{- fail (printf "%s.chart.version is empty - set the Radar chart version to install on the clusters, e.g. --set-string %s.chart.version=<version>. It must be a Radar release whose chart has cloud.enrollment.clusterToken; this chart does not carry a default yet" $prefix $prefix) -}}
-{{- end -}}
 {{- end -}}
 {{- $saName := include "radar-hub.installRadarServiceAccountName" . -}}
 {{- if contains "{{" $saName -}}

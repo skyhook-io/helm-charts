@@ -321,29 +321,6 @@ its own schedule (its `--sync-period`), so this may take several minutes after
 the release. Nothing asks you first and there is no pause between clusters;
 use an exact version when you want to choose the moment.
 
-To try a version on a few clusters first, use groups in place of
-`clusterSelector`. Each group gets its own object and version:
-
-```yaml
-radar:
-  chart:
-    version: 1.24.2
-  groups:
-    - name: canary
-      clusterSelector: {matchLabels: {radar-ring: canary}}
-      version: 1.26.0
-    - name: rest
-      clusterSelector:
-        matchExpressions:
-          - {key: radar-ring, operator: NotIn, values: [canary]}
-```
-
-When the canary clusters look good, set `chart.version` to the new version and
-drop the group's own `version`. Write the selectors so that a cluster matches
-one group only: two groups would keep replacing each other's install. Going
-from `clusterSelector` to groups or back makes new objects, and Radar is
-uninstalled and installed again on some clusters.
-
 **Extra Radar values.** `clusterAPIJoin.radar.values` is merged over what the chart
 fills in (`cloud.enabled`, `cloud.hubURL`, `cloud.clusterName`,
 `cloud.enrollment.clusterToken.enabled`, `cloud.caBundle`). The provider fills
@@ -575,10 +552,10 @@ Kubernetes cannot limit creating to one name. In each watched namespace: a
 Role and RoleBinding that let the controller `get`, `list` and `watch` Secrets
 and Cluster API `clusters`, and the resource named in
 `tokenAudience.fromObject` when one is set, and with `clusterAPIJoin.radar`
-one `HelmChartProxy` (one per group when groups are set). With `allNamespaces`
-that is one ClusterRole and ClusterRoleBinding instead. With
-`tokenAudience.trustedPeer` set: one more Role and RoleBinding, in that
-namespace, for `get`, `list`, `watch` and `patch` on that resource.
+one `HelmChartProxy`. With `allNamespaces` that is one ClusterRole and
+ClusterRoleBinding instead. With `tokenAudience.trustedPeer` set: one more
+Role and RoleBinding, in that namespace, for `get`, `list`, `watch` and
+`patch` on that resource.
 
 The controller runs as one replica. Running two is not supported.
 

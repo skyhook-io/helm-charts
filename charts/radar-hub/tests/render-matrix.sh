@@ -536,7 +536,6 @@ hcpsare() { # hcpsare <description> <count> <extra args...>
 }
 lacks "nothing rendered when off"               'HelmChartProxy|install-radar' "${CAJNS[@]}"
 hcpsare "one object per watched namespace"      2 "${IR[@]}"
-hcpsare "one object per group and namespace"    4 "${IR[@]}" --set-json 'clusterAPIJoin.radar.groups=[{"name":"canary","clusterSelector":{"matchLabels":{"ring":"canary"}},"version":"1.26.0"},{"name":"rest","clusterSelector":{"matchExpressions":[{"key":"ring","operator":"NotIn","values":["canary"]}]}}]'
 check "a pre-release version"                   render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.2-rc.1
 check "a patch range as the version"            render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.x
 check "a minor range as the version"            render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set-string 'clusterAPIJoin.radar.chart.version=^1.24.2'

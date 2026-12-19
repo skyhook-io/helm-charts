@@ -7,7 +7,7 @@ for the Cluster API Add-on Provider for Helm, which installs the Radar chart
 on every selected cluster, upgrades it when these values change, and removes
 it when a cluster is no longer selected or the object is deleted. The provider
 selects clusters in the object's own namespace only, so there is one object
-per watched namespace, and one more per group.
+per watched namespace.
 
 The provider fills in Go templates in valuesTemplate for each cluster, e.g.
 {{ "{{ .Cluster.metadata.name }}" }}. Helm does not: values pass through
@@ -29,29 +29,27 @@ toYaml as plain text. The other fields are not templated.
 {{- $_ := set $cloud "caBundle" (printf "%s\n" .) }}
 {{- end }}
 {{- $values := mergeOverwrite (dict "cloud" $cloud) (deepCopy ($ir.values | default dict)) }}
-{{- $groups := include "radar-hub.installRadarGroups" . | fromJsonArray }}
 {{- range $ns := $caj.namespaces }}
-{{- range $group := $groups }}
 ---
 apiVersion: addons.cluster.x-k8s.io/v1alpha1
 kind: HelmChartProxy
 metadata:
-  name: {{ include "radar-hub.installRadarName" $ }}{{ with $group.name }}-{{ . }}{{ end }}
+  name: {{ include "radar-hub.installRadarName" $ }}
   namespace: {{ $ns }}
   labels:
     {{- include "radar-hub.labels" $ | nindent 4 }}
     app.kubernetes.io/component: install-radar
 spec:
   {{- /* An empty selector selects every Cluster in this namespace. */}}
-  {{- if $group.clusterSelector }}
+  {{- if $ir.clusterSelector }}
   clusterSelector:
-    {{- toYaml $group.clusterSelector | nindent 4 }}
+    {{- toYaml $ir.clusterSelector | nindent 4 }}
   {{- else }}
   clusterSelector: {}
   {{- end }}
   repoURL: {{ $chart.repoURL | quote }}
   chartName: {{ $chart.name | quote }}
-  version: {{ $group.version | quote }}
+  version: {{ $chart.version | quote }}
   namespace: {{ include "radar-hub.installRadarNamespace" (dict "root" $ "namespace" $ns) | quote }}
   releaseName: {{ $ir.releaseName | default "radar" | quote }}
   {{- if $chart.credentialsSecret }}
@@ -69,6 +67,5 @@ spec:
   {{- end }}
   valuesTemplate: |
     {{- toYaml $values | nindent 4 }}
-{{- end }}
 {{- end }}
 {{- end }}

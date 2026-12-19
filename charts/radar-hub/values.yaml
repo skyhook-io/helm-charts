@@ -743,13 +743,6 @@ clusterAPIJoin:
     # objects (matchLabels, matchExpressions). Empty = every cluster in the
     # watched namespaces.
     clusterSelector: {}
-    # Optional, instead of clusterSelector: several groups of clusters, each
-    # with its own Radar version, to try a new version on a few clusters
-    # first. A cluster must match one group only.
-    #   - name: canary
-    #     clusterSelector: {matchLabels: {radar-ring: canary}}
-    #     version: 1.26.0      # empty = chart.version
-    groups: []
     chart:
       # Where the Radar chart is: an OCI registry path (oci://...) or a Helm
       # repository (https://...), without the chart name. The provider
