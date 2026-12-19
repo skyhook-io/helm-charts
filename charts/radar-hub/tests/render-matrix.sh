@@ -364,6 +364,80 @@ check "allowedGroups {}, schema skipped"        refuse --set auth.oidc.issuer=ht
 check "allowedGroups a string, schema skipped"  refuse "${AG[@]}" --set image.hub.tag=1.18.1 --set-string auth.oidc.allowedGroups=radar-users --skip-schema-validation
 check "allowedGroups with a space in a name"    render "${AG[@]}" --set image.hub.tag=1.18.1 --set "auth.oidc.allowedGroups[0]=Platform Admins"
 
+echo "Cluster API join"
+CAJ=(--set clusterAPIJoin.enabled=true --set image.hub.tag=1.18.1)
+CAJNS=("${CAJ[@]}" --set 'clusterAPIJoin.namespaces={capi-a,capi-b}')
+CAJALL=("${CAJ[@]}" --set clusterAPIJoin.allNamespaces=true)
+kinds() { render "$@" --show-only templates/cluster-api-join.yaml | awk '/^kind:/{print $2}' | sort | uniq -c | awk '{printf "%s%s=%s", (NR>1?" ":""), $2, $1}'; }
+kindsare() { # kindsare <description> <expected "Kind=n ..." sorted by kind> <extra args...>
+  local desc="$1" want="$2"; shift 2
+  local got; got="$(kinds "$@")"
+  if [ "$got" = "$want" ]; then printf '  ok    %-46s %s\n' "$desc" "$got"
+  else printf '  FAIL  %-46s got %s, want %s\n' "$desc" "${got:-nothing}" "$want"; fails=$((fails+1)); fi
+}
+check "listed namespaces"                       render "${CAJNS[@]}"
+check "every namespace"                         render "${CAJALL[@]}"
+check "on with nowhere to watch"                refuse "${CAJ[@]}"
+check "namespaces and allNamespaces together"   refuse "${CAJNS[@]}" --set clusterAPIJoin.allNamespaces=true
+check "a blank namespace"                       refuse "${CAJ[@]}" --set 'clusterAPIJoin.namespaces={capi-a,}'
+check "a duplicate namespace"                   refuse "${CAJ[@]}" --set 'clusterAPIJoin.namespaces={capi-a,capi-a}'
+check "no ServiceAccounts"                      refuse "${CAJNS[@]}" --set 'clusterAPIJoin.serviceAccounts={}'
+check "ServiceAccount without a namespace"      refuse "${CAJNS[@]}" --set 'clusterAPIJoin.serviceAccounts={radar}'
+check "wildcard ServiceAccount"                 refuse "${CAJNS[@]}" --set 'clusterAPIJoin.serviceAccounts={radar/*}'
+check "the default ServiceAccount"              refuse "${CAJNS[@]}" --set 'clusterAPIJoin.serviceAccounts={radar/default}'
+check "approval=always"                         refuse "${CAJNS[@]}" --set clusterAPIJoin.approval=always
+check "enabled as text"                         refuse --set-string clusterAPIJoin.enabled=false
+check "allNamespaces as text"                   refuse "${CAJ[@]}" --set-string clusterAPIJoin.allNamespaces=true
+check "trustByDefault as text"                  refuse "${CAJNS[@]}" --set-string clusterAPIJoin.trustByDefault=false
+check "clusterAPIJoin.namespace (typo)"         refuse "${CAJ[@]}" --set clusterAPIJoin.namespace=capi-a
+check "clusterAPIJoin map absent (--reuse-values)" render --set clusterAPIJoin=null
+lacks "nothing rendered when off"               'capi-keysync|cluster-api-join|CLUSTER_API_JOIN'
+kindsare "objects for two namespaces"           'Deployment=1 NetworkPolicy=1 Role=3 RoleBinding=3 ServiceAccount=1' "${CAJNS[@]}"
+kindsare "objects for every namespace"          'ClusterRole=1 ClusterRoleBinding=1 Deployment=1 NetworkPolicy=1 Role=1 RoleBinding=1 ServiceAccount=1' "${CAJALL[@]}"
+kindsare "objects without the NetworkPolicy"    'Deployment=1 Role=3 RoleBinding=3 ServiceAccount=1' "${CAJNS[@]}" --set clusterAPIJoin.networkPolicy.enabled=false
+envis "the hub is told it is on"                HUB_CLUSTER_API_JOIN_ENABLED true "${CAJNS[@]}"
+envis "the hub is told where the file is"       HUB_CLUSTER_API_JOIN_INVENTORY_FILE /etc/radar-hub/cluster-api-join/clusters.json "${CAJNS[@]}"
+envis "approval reaches the hub"                HUB_CLUSTER_API_JOIN_APPROVAL manual "${CAJNS[@]}" --set clusterAPIJoin.approval=manual
+envis "trustByDefault reaches the hub"          HUB_CLUSTER_API_JOIN_TRUST_BY_DEFAULT true "${CAJNS[@]}" --set clusterAPIJoin.trustByDefault=true
+envis "serviceAccounts are comma joined"        HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS radar/radar,obs/agent "${CAJNS[@]}" --set 'clusterAPIJoin.serviceAccounts={radar/radar,obs/agent}'
+envis "issuers are comma joined"                HUB_CLUSTER_API_JOIN_ISSUERS https://a.example,https://b.example "${CAJNS[@]}" --set 'clusterAPIJoin.issuers={https://a.example,https://b.example}'
+lacks "no issuers variable by default"          'name: HUB_CLUSTER_API_JOIN_ISSUERS' "${CAJNS[@]}"
+envis "organization reaches the hub"            HUB_CLUSTER_API_JOIN_ORGANIZATION org_1 "${CAJNS[@]}" --set clusterAPIJoin.organization=org_1
+envis "other hub addresses are comma joined"    HUB_CLUSTER_API_JOIN_AUDIENCES https://a.example,https://b.example "${CAJNS[@]}" --set 'clusterAPIJoin.audiences={https://a.example,https://b.example}'
+lacks "no audiences variable by default"        'name: HUB_CLUSTER_API_JOIN_AUDIENCES' "${CAJNS[@]}"
+check "a hub address with a path"               refuse "${CAJNS[@]}" --set 'clusterAPIJoin.audiences={https://a.example/hub}'
+check "a plain http hub address"                refuse "${CAJNS[@]}" --set 'clusterAPIJoin.audiences={http://a.example}'
+check "a loopback http hub address"             render "${CAJNS[@]}" --set 'clusterAPIJoin.audiences={http://localhost:8080}'
+check "a hub older than 1.18.1"                 refuse "${CAJNS[@]}" --set image.hub.tag=1.18.0
+check "a hub tag that is not a version"         render "${CAJNS[@]}" --set image.hub.tag=main-abc123
+envis "the controller watches the namespaces"   CAPI_KEYSYNC_NAMESPACES capi-a,capi-b "${CAJNS[@]}"
+envis "the controller watches every namespace"  CAPI_KEYSYNC_ALL_NAMESPACES true "${CAJALL[@]}"
+envis "the controller is told the ConfigMap"    CAPI_KEYSYNC_CONFIGMAP_NAME t-radar-hub-cluster-api-join "${CAJNS[@]}"
+envis "the controller is told its Deployment"   CAPI_KEYSYNC_OWNER_DEPLOYMENT t-radar-hub-capi-keysync "${CAJNS[@]}"
+lacks "the ConfigMap is never mounted by subPath" 'subPath' "${CAJNS[@]}" --show-only templates/deployment-hub.yaml
+has "the hub starts before the ConfigMap exists" '^ +optional: true$' "${CAJNS[@]}" --show-only templates/deployment-hub.yaml
+# The controller creates the ConfigMap, and Kubernetes cannot limit create to
+# a name. Everything else it may do is limited to names (the unit tests pin
+# each rule); nothing is a wildcard.
+lacks "no wildcard in the controller's RBAC"    '"\*"' "${CAJALL[@]}" --show-only templates/cluster-api-join.yaml
+creates=$(render "${CAJNS[@]}" --show-only templates/cluster-api-join.yaml | grep -c '"create"')
+if [ "$creates" = 1 ]; then printf '  ok    %-46s %s\n' "create appears in one rule only" "$creates"
+else printf '  FAIL  %-46s %s rules grant create, want 1\n' "create appears in one rule only" "$creates"; fails=$((fails+1)); fi
+# The hub re-reads the mounted file, so the feature must add no annotation
+# that restarts the hub pod.
+hub_annotations() { render "$@" --show-only templates/deployment-hub.yaml | awk '/^      annotations:/{on=1; next} on && /^      [a-z]/{exit} on'; }
+if [ -n "$(hub_annotations)" ] && [ "$(hub_annotations)" = "$(hub_annotations "${CAJNS[@]}")" ]; then printf '  ok    %-46s same as off\n' "hub pod annotations with the feature on"
+else printf '  FAIL  %-46s differ from off\n' "hub pod annotations with the feature on"; fails=$((fails+1)); fi
+# helm upgrade --reuse-values from a release whose values predate the feature
+# has only the keys given on the command line. null removes a default here.
+REUSE=("${CAJNS[@]}" --set clusterAPIJoin.serviceAccounts=null --set clusterAPIJoin.networkPolicy=null --set clusterAPIJoin.controller=null --set clusterAPIJoin.approval=null --set clusterAPIJoin.trustByDefault=null --set clusterAPIJoin.issuers=null --set clusterAPIJoin.organization=null --set clusterAPIJoin.audiences=null --set clusterAPIJoin.allNamespaces=null)
+check "only enabled and namespaces set"         render "${REUSE[@]}"
+envis "radar/radar without the key"             HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS radar/radar "${REUSE[@]}"
+envis "approval auto without the key"           HUB_CLUSTER_API_JOIN_APPROVAL auto "${REUSE[@]}"
+envis "not trusted without the key"             HUB_CLUSTER_API_JOIN_TRUST_BY_DEFAULT false "${REUSE[@]}"
+kindsare "NetworkPolicy on without the key"     'Deployment=1 NetworkPolicy=1 Role=3 RoleBinding=3 ServiceAccount=1' "${REUSE[@]}"
+has   "API server ports without the key"        'port: 6443' "${REUSE[@]}" --show-only templates/cluster-api-join.yaml
+
 echo "web certificate"
 has   "selfSigned renders the TLS Secret"       'name: t-radar-hub-web-tls' "${SS[@]}"
 has   "the Secret is type kubernetes.io/tls"    'type: kubernetes.io/tls' "${SS[@]}"
@@ -548,6 +622,11 @@ note_lacks "no port-forward for a public URL"     'port-forward' "${SS[@]}"
 note_lacks "no port-forward behind an Ingress"    'port-forward' "${LH[@]}" "${ING[@]}"
 note_lacks "notes never say one cluster"          'one cluster' "${LH[@]}" "${SS[@]}"
 note_lacks "notes never say one cluster (local)"  'one cluster' "${LH[@]}" "${SS[@]}" --set localCluster.id=k3Fg-9pA_x1 --set localCluster.existingSecret=lc
+echo "install notes for Cluster API join"
+note_has   "names the controller Deployment"      'rollout status deploy/t-radar-hub-capi-keysync' "${CAJNS[@]}"
+note_has   "names the watched namespaces"         'watching capi-a, capi-b.' "${CAJNS[@]}"
+note_has   "says every namespace"                 'watching every namespace.' "${CAJALL[@]}"
+note_lacks "nothing when off"                     'Cluster API join'
 echo "install notes print the in-cluster agent address"
 note_has "selfSigned"                    'wss://t-radar-hub-web.default.svc.cluster.local/agent' --set web.tls.selfSigned=true
 note_has "Ingress + inCluster"           'wss://t-radar-hub-web.default.svc.cluster.local/agent' "${INGIC[@]}"
