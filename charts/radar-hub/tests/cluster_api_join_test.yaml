@@ -1068,3 +1068,44 @@ tests:
       image.hub.tag: main-abc123
     asserts:
       - notFailedTemplate: {}
+
+  # ---- next to the other hub mounts ---------------------------------------
+  - it: mounts the cluster list next to the OIDC CA bundle on a hub served under a path
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+      - values/cluster-api-join.yaml
+    set:
+      image.hub.tag: "1.18.1"
+      hub.publicURL: https://10.0.0.1/radar-hub
+      auth.oidc.caBundleExistingConfigMap: idp-ca
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: oidc-ca
+            mountPath: /etc/radar-hub/oidc-ca
+            readOnly: true
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: cluster-api-join
+            mountPath: /etc/radar-hub/cluster-api-join
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: cluster-api-join
+            configMap:
+              name: rel-radar-hub-cluster-api-join
+              optional: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: oidc-ca
+          any: true
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_PUBLIC_URL
+            value: https://10.0.0.1/radar-hub
