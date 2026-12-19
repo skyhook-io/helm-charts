@@ -97,6 +97,19 @@ tests:
       - notExists:
           path: metadata.annotations
 
+  - it: passes the hub address with its path and without a trailing slash
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      hub.publicURL: https://example.com/radar-hub/
+    asserts:
+      - matchRegex:
+          path: spec.valuesTemplate
+          pattern: "(?m)^  hubURL: https://example.com/radar-hub$"
+
   # ---- the hub's certificate ---------------------------------------------
   - it: passes no certificate when the chart holds none
     template: templates/cluster-api-install-radar.yaml
