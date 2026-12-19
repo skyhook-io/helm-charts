@@ -278,6 +278,92 @@ DNS and TCP to the API server ports in `apiServerPorts` (default 443 and
   reach any address on those ports. To limit destinations too, list the API
   server's addresses, for example `["10.0.0.10/32"]`.
 
+### When a cluster does not show up
+
+A new cluster, or one whose signing key changed, takes a few minutes to reach
+the hub. Radar keeps trying on its own. If it still has not shown up, check
+these in order:
+
+1. The controller is ready:
+
+   ```sh
+   kubectl rollout status deploy/radar-hub-capi-keysync -n radar-hub
+   ```
+
+2. The controller's log names each cluster it leaves out, and why:
+
+   ```sh
+   kubectl logs deploy/radar-hub-capi-keysync -n radar-hub
+   ```
+
+   The common reasons: the signing key Secret has no matching Cluster object;
+   two clusters share one signing key, so neither can join until each has its
+   own; or the Secret was left behind by an earlier Cluster with the same name,
+   so delete the old Secret.
+
+3. The cluster's namespace is in `clusterAPIJoin.namespaces`, or
+   `allNamespaces` is on.
+
+4. With `approval: manual`, the cluster is waiting on the Clusters page for an
+   owner to approve it.
+
+5. Radar runs in the workload cluster with
+   `cloud.enrollment.serviceAccountToken.enabled`. If the hub refuses it,
+   Radar's log says why. See the next section.
+
+### When a cluster is refused
+
+The hub tells Radar why it refused, and Radar writes that to its log in the
+workload cluster. The page at Radar's own address shows it too.
+
+```sh
+kubectl -n radar logs deploy/radar
+```
+
+| Reason in Radar's log | What to do |
+| --- | --- |
+| The hub does not know this cluster's signing key | The cluster is not in a watched namespace, or has not reached the hub yet. See the section above. |
+| The hub does not have its list of Cluster API clusters, or the list is out of date | Check that the controller is running, as in the section above. |
+| The token is not for this hub's address | Set Radar's `cloud.hubURL` to the hub's `hub.publicURL`, or add the address Radar uses to `clusterAPIJoin.audiences`. |
+| Radar runs as a ServiceAccount the hub does not accept | Add it to `clusterAPIJoin.serviceAccounts`, or install Radar as `radar` in the namespace `radar`. |
+| The tokens are issued by an issuer the hub does not accept | Add that issuer to `clusterAPIJoin.issuers`. |
+| The hub already has a cluster with this identity that joined another way | That Radar joined with an enrollment key before. Remove the cluster on the Clusters page and let it back in, as below. It then joins as a new cluster. |
+| The hub has several organizations and does not say which one | Set `clusterAPIJoin.organization` to the organization's ID. |
+| The token has expired, or is dated ahead of the hub's clock | Check the clocks of the workload cluster and of the hub. |
+| The hub does not offer Cluster API join | Set `clusterAPIJoin.enabled`, and use radar-hub 1.18.1 or later. |
+| The cluster is waiting for an owner to approve it | An owner approves it on the Clusters page. |
+
+### Remove a cluster and let it back in
+
+An owner removes a cluster on the Clusters page. It is disconnected at once and
+stays out until an owner lets it back in under Settings > Enrollment keys >
+Removed clusters.
+
+After it is let back in, Radar joins again by itself. This may take several
+minutes. To bring it back now, wait a minute after letting it back in, then
+restart Radar's pod:
+
+```sh
+kubectl -n radar rollout restart deploy/radar
+```
+
+It comes back as a new entry on the Clusters page. If it was trusted, mark it
+trusted again.
+
+Removing keeps out that one Radar install. Radar installed again in the same
+cluster under another Helm release name joins as a new cluster, and with
+`approval: auto` nobody is asked. To keep a cluster out for good, uninstall
+Radar there, delete its Cluster object, or set `approval: manual` and reject it
+when it asks.
+
+### Turn it off
+
+Set `clusterAPIJoin.enabled=false` and upgrade. The hub stops accepting Cluster
+API joins, and the chart removes the controller, its permissions and the
+ConfigMap. Clusters that already joined stay connected until their Radar
+restarts; after that the hub refuses them. To disconnect one now, remove it on
+the Clusters page.
+
 ## Self-signed certificate
 
 With `web.tls.selfSigned=true`, or whenever the web pod keeps its https listener for a Radar agent in the same cluster (`web.tls.inCluster`, a localhost `hub.publicURL`, or `localCluster`), the chart creates a Secret named `<fullname>-web-tls` (`radar-hub-web-tls` for a release named `radar-hub`; `<fullname>` is the release name if it contains `radar-hub`, else `<release>-radar-hub`, or `fullnameOverride` if set) holding a self-signed certificate for the host in `hub.publicURL`. The chart makes it once and reuses that Secret on every upgrade, so the certificate stays the same and clusters that trust it keep working. The chart marks the Secret `helm.sh/resource-policy: keep`, so `helm uninstall` leaves it in place. To replace it, delete the Secret and restart the web pods, then run `helm upgrade`:
