@@ -1,0 +1,105 @@
+# auth.oidc.clusterAudiences -> RADAR_HUB_OIDC_CLUSTER_AUDIENCES, as the JSON
+# object the hub parses. The env name is what the hub reads; a rename on either
+# side renders fine and silently sends every cluster the same token.
+suite: hub deployment OIDC per-cluster audiences env
+templates:
+  - templates/deployment-hub.yaml
+  - templates/secret.yaml
+tests:
+  - it: omits the variable by default
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.clusterAccess: token
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES
+          any: true
+
+  - it: renders the map as the JSON the hub reads
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.clusterAccess: token
+      image.hub.tag: "1.18.1"
+      auth.oidc.clusterAudiences:
+        cl_a:
+          audience: kube-a
+          scopes: ["audience:server:client_id:kube-a"]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES
+            value: '{"cl_a":{"audience":"kube-a","scopes":["audience:server:client_id:kube-a"]}}'
+
+  - it: refuses the list outside token mode
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.18.1"
+      auth.oidc.clusterAudiences:
+        cl_a: {audience: kube-a, scopes: ["audience:server:client_id:kube-a"]}
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAudiences needs auth.oidc.clusterAccess=token"
+
+  - it: refuses the list when the access token is relayed
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.clusterAccess: token
+      auth.oidc.clusterToken: access_token
+      auth.oidc.clusterTokenAudience: api
+      image.hub.tag: "1.18.1"
+      auth.oidc.clusterAudiences:
+        cl_a: {audience: kube-a, scopes: ["audience:server:client_id:kube-a"]}
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAudiences needs auth.oidc.clusterToken=id_token"
+
+  - it: refuses the list together with the MCP token exchange
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.clusterAccess: token
+      image.hub.tag: "1.18.1"
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.tokenExchange.strategy: rfc8693
+      auth.oidc.clusterAudiences:
+        cl_a: {audience: kube-a, scopes: ["audience:server:client_id:kube-a"]}
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAudiences can't be used with auth.oidc.mcpOAuth.tokenExchange"
+
+  - it: refuses a hub too old to read the list
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.clusterAccess: token
+      image.hub.tag: "1.18.0"
+      auth.oidc.clusterAudiences:
+        cl_a: {audience: kube-a, scopes: ["audience:server:client_id:kube-a"]}
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAudiences needs radar-hub 1.18.1 or later"
+
+  - it: refuses an entry with no scopes
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.clusterAccess: token
+      image.hub.tag: "1.18.1"
+      auth.oidc.clusterAudiences:
+        cl_a: {audience: kube-a, scopes: []}
+    asserts:
+      - failedTemplate: {}

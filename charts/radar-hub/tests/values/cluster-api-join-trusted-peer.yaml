@@ -1,0 +1,14 @@
+# cluster-api-join-token-mode.yaml plus an audience read from a made-up
+# platform object and the trusted peer added to a made-up sign-in client
+# object. Placeholders only, never deployed.
+clusterAPIJoin:
+  tokenAudience:
+    fromObject:
+      group: fleet.example.com
+      resource: fleetclusters
+      fieldPath: status.oidcClient.name
+    trustedPeer:
+      group: idp.example.com
+      resource: oidcclients
+      namespace: idp
+      fieldPath: spec.trustedPeers

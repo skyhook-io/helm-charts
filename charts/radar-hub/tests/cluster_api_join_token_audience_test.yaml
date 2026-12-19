@@ -1,0 +1,940 @@
+# clusterAPIJoin.tokenAudience: the controller is told where to read each
+# cluster's sign-in token audience, gets read access to exactly the resource
+# named in fromObject, and the hub is told to use what the controller writes.
+# The env names are what the two binaries read; a rename on either side
+# renders fine and silently leaves every cluster without its own token.
+suite: Cluster API join token audience
+templates:
+  - templates/cluster-api-join.yaml
+  - templates/deployment-hub.yaml
+  - templates/secret.yaml
+release:
+  name: rel
+  namespace: hub-ns
+tests:
+  # ---- unset ---------------------------------------------------------------
+  - it: gives the controller no audience setting when nothing is set
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_CLUSTER_ANNOTATION
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_CLUSTER_LABEL
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_GROUP
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_VERSION
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_RESOURCE
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_FIELD_PATH
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_PREFIX
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_SUFFIX
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_SCOPES
+          any: true
+
+  - it: leaves the hub without the variable when nothing is set
+    template: templates/deployment-hub.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES_FROM_CLUSTER_API
+          any: true
+
+  - it: adds no rule to the namespace Roles when no object is named
+    template: templates/cluster-api-join.yaml
+    documentIndex: 3
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["cluster.x-k8s.io"]
+              resources: ["clusters"]
+              verbs: ["get", "list", "watch"]
+
+  - it: adds no rule to the ClusterRole when no object is named
+    template: templates/cluster-api-join.yaml
+    documentIndex: 3
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      clusterAPIJoin.namespaces: []
+      clusterAPIJoin.allNamespaces: true
+    asserts:
+      - isKind:
+          of: ClusterRole
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["cluster.x-k8s.io"]
+              resources: ["clusters"]
+              verbs: ["get", "list", "watch"]
+
+  - it: renders the same nine objects with every source set
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      clusterAPIJoin.tokenAudience.clusterLabel: fleet.example.com/oidc-client
+      clusterAPIJoin.tokenAudience.fromObject.group: fleet.example.com
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+    asserts:
+      - hasDocuments:
+          count: 9
+
+  # ---- the controller's settings -------------------------------------------
+  - it: tells the controller the annotation and nothing else
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_CLUSTER_ANNOTATION
+            value: fleet.example.com/oidc-client-id
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_CLUSTER_LABEL
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_GROUP
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_VERSION
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_RESOURCE
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_FIELD_PATH
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_PREFIX
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_SUFFIX
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_SCOPES
+          any: true
+
+  - it: tells the controller the label and nothing else
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterLabel: fleet.example.com/oidc-client
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_CLUSTER_LABEL
+            value: fleet.example.com/oidc-client
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_CLUSTER_ANNOTATION
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_GROUP
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_VERSION
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_RESOURCE
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_FIELD_PATH
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_PREFIX
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_SUFFIX
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_SCOPES
+          any: true
+
+  - it: tells the controller the object's group, resource and field
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.group: fleet.example.com
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_GROUP
+            value: fleet.example.com
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_RESOURCE
+            value: fleetclusters
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_FIELD_PATH
+            value: status.oidcClient.name
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_CLUSTER_ANNOTATION
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_CLUSTER_LABEL
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_VERSION
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_PREFIX
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_SUFFIX
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_SCOPES
+          any: true
+
+  - it: leaves the group out for a core resource
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.resource: configmaps
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: data.audience
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_RESOURCE
+            value: configmaps
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_FIELD_PATH
+            value: data.audience
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_GROUP
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_VERSION
+          any: true
+
+  - it: tells the controller the object's version when one is set
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.group: fleet.example.com
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+      clusterAPIJoin.tokenAudience.fromObject.version: v1beta1
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_VERSION
+            value: v1beta1
+
+  - it: passes the prefix, the suffix and the scopes joined with a comma
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      clusterAPIJoin.tokenAudience.prefix: oidc-client-
+      clusterAPIJoin.tokenAudience.suffix: -kube
+      clusterAPIJoin.tokenAudience.scopes: ["audience:server:client_id:{audience}", "peer:{audience}"]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_PREFIX
+            value: oidc-client-
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_SUFFIX
+            value: -kube
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_SCOPES
+            value: "audience:server:client_id:{audience},peer:{audience}"
+
+  - it: passes every source when all three are set
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      clusterAPIJoin.tokenAudience.clusterLabel: fleet.example.com/oidc-client
+      clusterAPIJoin.tokenAudience.fromObject.group: fleet.example.com
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_CLUSTER_ANNOTATION
+            value: fleet.example.com/oidc-client-id
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_CLUSTER_LABEL
+            value: fleet.example.com/oidc-client
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_OBJECT_RESOURCE
+            value: fleetclusters
+
+  - it: keeps the controller's own settings first and unchanged
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: CAPI_KEYSYNC_NAMESPACES
+              value: "capi-a,capi-b"
+            - name: CAPI_KEYSYNC_CONFIGMAP_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: CAPI_KEYSYNC_CONFIGMAP_NAME
+              value: rel-radar-hub-cluster-api-join
+            - name: CAPI_KEYSYNC_OWNER_DEPLOYMENT
+              value: rel-radar-hub-capi-keysync
+            - name: CAPI_KEYSYNC_HEALTH_ADDR
+              value: ":8081"
+            - name: CAPI_KEYSYNC_AUDIENCE_CLUSTER_ANNOTATION
+              value: fleet.example.com/oidc-client-id
+
+  # ---- the hub ---------------------------------------------------------------
+  - it: tells the hub to use the controller's audiences with an annotation
+    template: templates/deployment-hub.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES_FROM_CLUSTER_API
+            value: "true"
+
+  - it: tells the hub to use the controller's audiences with a label
+    template: templates/deployment-hub.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterLabel: fleet.example.com/oidc-client
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES_FROM_CLUSTER_API
+            value: "true"
+
+  - it: tells the hub to use the controller's audiences with an object
+    template: templates/deployment-hub.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.group: fleet.example.com
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES_FROM_CLUSTER_API
+            value: "true"
+
+  - it: leaves auth.oidc.clusterAudiences in place next to it
+    template: templates/deployment-hub.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      auth.oidc.clusterAudiences.cl_a.audience: kube-a
+      auth.oidc.clusterAudiences.cl_a.scopes: ["audience:server:client_id:kube-a"]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES_FROM_CLUSTER_API
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES
+            value: '{"cl_a":{"audience":"kube-a","scopes":["audience:server:client_id:kube-a"]}}'
+
+  # ---- RBAC ------------------------------------------------------------------
+  - it: lets the controller read exactly the named resource in capi-a
+    template: templates/cluster-api-join.yaml
+    documentIndex: 3
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.group: fleet.example.com
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+    asserts:
+      - isKind:
+          of: Role
+      - equal:
+          path: metadata.namespace
+          value: capi-a
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["cluster.x-k8s.io"]
+              resources: ["clusters"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["fleet.example.com"]
+              resources: ["fleetclusters"]
+              verbs: ["get", "list", "watch"]
+
+  - it: lets the controller read exactly the named resource in capi-b
+    template: templates/cluster-api-join.yaml
+    documentIndex: 5
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.group: fleet.example.com
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+    asserts:
+      - isKind:
+          of: Role
+      - equal:
+          path: metadata.namespace
+          value: capi-b
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["cluster.x-k8s.io"]
+              resources: ["clusters"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["fleet.example.com"]
+              resources: ["fleetclusters"]
+              verbs: ["get", "list", "watch"]
+
+  - it: leaves the ConfigMap Role alone when an object is named
+    template: templates/cluster-api-join.yaml
+    documentIndex: 1
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.group: fleet.example.com
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["configmaps"]
+              verbs: ["create"]
+            - apiGroups: [""]
+              resources: ["configmaps"]
+              resourceNames: ["rel-radar-hub-cluster-api-join"]
+              verbs: ["get", "list", "watch", "update", "patch", "delete"]
+            - apiGroups: ["apps"]
+              resources: ["deployments"]
+              resourceNames: ["rel-radar-hub-capi-keysync"]
+              verbs: ["get"]
+
+  - it: puts the same rule in the ClusterRole with allNamespaces
+    template: templates/cluster-api-join.yaml
+    documentIndex: 3
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.group: fleet.example.com
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+      clusterAPIJoin.namespaces: []
+      clusterAPIJoin.allNamespaces: true
+    asserts:
+      - isKind:
+          of: ClusterRole
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["cluster.x-k8s.io"]
+              resources: ["clusters"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["fleet.example.com"]
+              resources: ["fleetclusters"]
+              verbs: ["get", "list", "watch"]
+
+  - it: grants a core resource under the core group
+    template: templates/cluster-api-join.yaml
+    documentIndex: 3
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.resource: configmaps
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: data.audience
+    asserts:
+      - equal:
+          path: rules[2]
+          value:
+            apiGroups: [""]
+            resources: ["configmaps"]
+            verbs: ["get", "list", "watch"]
+
+  # ---- refusals --------------------------------------------------------------
+  # The guards run from secret.yaml, which every render of the chart includes.
+  # A value the schema refuses never reaches them: those tests name the schema
+  # path, and tests/render-matrix.sh checks the guards with the schema skipped.
+  - it: refuses fromObject.group without a resource
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.group: fleet.example.com
+    asserts:
+      - failedTemplate:
+          errorPattern: "fromObject.group is set but fromObject.resource is not"
+
+  - it: refuses fromObject.version without a resource
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.version: v1beta1
+    asserts:
+      - failedTemplate:
+          errorPattern: "fromObject.version is set but fromObject.resource is not"
+
+  - it: refuses fromObject.fieldPath without a resource
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+    asserts:
+      - failedTemplate:
+          errorPattern: "fromObject.fieldPath is set but fromObject.resource is not"
+
+  - it: refuses a resource without a field path
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+    asserts:
+      - failedTemplate:
+          errorPattern: "fromObject.resource is set but fromObject.fieldPath is not"
+
+  - it: refuses a source outside token mode
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      auth.oidc.clusterAccess: idp
+      auth.oidc.groupsClaim: groups
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.tokenAudience needs auth.oidc.clusterAccess=token"
+
+  - it: refuses a source with no cluster access mode set
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      auth.oidc.clusterAccess: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.tokenAudience needs auth.oidc.clusterAccess=token"
+
+  - it: refuses a source without OIDC
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.group: fleet.example.com
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+      clusterAPIJoin.enabled: true
+      clusterAPIJoin.namespaces: ["capi-a"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.tokenAudience needs auth.oidc.clusterAccess=token"
+
+  - it: refuses a source when the access token is relayed
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterLabel: fleet.example.com/oidc-client
+      auth.oidc.clusterToken: access_token
+      auth.oidc.clusterTokenAudience: api
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.tokenAudience needs auth.oidc.clusterToken=id_token"
+
+  - it: refuses a source together with the MCP token exchange
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.tokenExchange.strategy: rfc8693
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.tokenAudience can't be used with auth.oidc.mcpOAuth.tokenExchange"
+
+  - it: refuses a source on a hub too old for per-cluster ID tokens
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      image.hub.tag: "1.18.0"
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.tokenAudience needs radar-hub 1.18.1 or later"
+
+  - it: refuses a source on a hub tag the chart cannot check
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      image.hub.tag: latest
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.tokenAudience needs image.hub.tag to be a plain semver version"
+
+  - it: refuses a prefix with nowhere to read from
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.prefix: oidc-client-
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.tokenAudience.prefix is set but nothing says where to read the audience from"
+
+  - it: refuses a suffix with nowhere to read from
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.suffix: -kube
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.tokenAudience.suffix is set but nothing says where to read the audience from"
+
+  - it: refuses scopes with nowhere to read from
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.scopes: ["audience:server:client_id:{audience}"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "clusterAPIJoin.tokenAudience.scopes is set but nothing says where to read the audience from"
+
+  - it: refuses a scope that holds a space
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      clusterAPIJoin.tokenAudience.scopes: ["openid groups"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/tokenAudience/scopes/0'"
+
+  - it: refuses a scope that holds a comma
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      clusterAPIJoin.tokenAudience.scopes: ["groups", "a,b"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/tokenAudience/scopes/1'"
+
+  - it: refuses an empty scope
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      clusterAPIJoin.tokenAudience.scopes: [""]
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/tokenAudience/scopes/0'"
+
+  - it: refuses a scope every cluster would share
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      clusterAPIJoin.tokenAudience.scopes: ["audience:server:client_id:{audience}", "groups"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "scopes\\[1\\] is \"groups\" - every scope must contain \\{audience\\}"
+
+  - it: refuses an annotation key that holds a space
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: "a b"
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/tokenAudience/clusterAnnotation'"
+
+  - it: refuses a label key that holds a comma
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterLabel: "a,b"
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/tokenAudience/clusterLabel'"
+
+  - it: refuses a wildcard resource
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.resource: "*"
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.name
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/tokenAudience/fromObject/resource'"
+
+  - it: refuses two resources in one value
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.resource: "fleetclusters,secrets"
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.name
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/tokenAudience/fromObject/resource'"
+
+  - it: refuses a wildcard group
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+      clusterAPIJoin.tokenAudience.fromObject.group: "*"
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/tokenAudience/fromObject/group'"
+
+  - it: refuses a field path with a list index
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.group: fleet.example.com
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: "status.clients[0].name"
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/tokenAudience/fromObject/fieldPath'"
+
+  - it: refuses a misspelled key
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnotation: x
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/tokenAudience'"
+
+  - it: refuses a misspelled fromObject key
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.kind: FleetCluster
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/clusterAPIJoin/tokenAudience/fromObject'"
+
+  # ---- off ---------------------------------------------------------------
+  - it: ignores the values when Cluster API join is off
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: false
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      clusterAPIJoin.tokenAudience.fromObject.group: fleet.example.com
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+      clusterAPIJoin.tokenAudience.prefix: oidc-client-
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: leaves the hub without the variable when Cluster API join is off
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: false
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES_FROM_CLUSTER_API
+          any: true
+
+  - it: renders with a half-set fromObject when Cluster API join is off
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: false
+      clusterAPIJoin.tokenAudience.fromObject.group: fleet.example.com
+      clusterAPIJoin.tokenAudience.prefix: oidc-client-
+    asserts:
+      - isKind:
+          of: Secret

@@ -632,6 +632,69 @@ clusterAPIJoin:
   # Token issuers the hub accepts, exact match. Empty keeps the hub's default,
   # https://kubernetes.default.svc.cluster.local, which kubeadm clusters use.
   issuers: []
+  # Give each cluster its own sign-in token, for clusters whose API servers
+  # each trust a different OIDC client ID. The controller reads each
+  # cluster's client ID from the management cluster, so you don't list
+  # clusters in auth.oidc.clusterAudiences and new clusters need no hub
+  # restart. Needs clusterAccess=token and clusterToken=id_token. The default
+  # scopes fit Dex.
+  #
+  # Set at least one place to read from. With several set, the controller
+  # takes the first that has a value: clusterAnnotation, clusterLabel,
+  # fromObject. All empty = off.
+  #
+  # Whoever can write that annotation, label or object in a watched namespace
+  # decides which audience a cluster's tokens carry. Prefer a field that a
+  # platform controller writes. In Dex, each cluster's client must list this
+  # hub's clientID in trustedPeers.
+  #
+  # A cluster with no value gets no token, so people can't open it. A
+  # cluster listed in auth.oidc.clusterAudiences keeps the entry from there.
+  # Needs radar-hub 1.18.1 or later.
+  tokenAudience:
+    # Annotation key on the Cluster object whose value is the audience.
+    clusterAnnotation: ""
+    # Label key on the Cluster object whose value is the audience.
+    clusterLabel: ""
+    # A field of another object that has the same namespace and name as the
+    # Cluster. The controller gets get, list and watch on this one resource,
+    # in the namespaces it watches. Set resource and fieldPath together.
+    fromObject:
+      group: ""       # API group, e.g. fleet.example.com. "" is the core group.
+      version: ""     # e.g. v1beta1. Empty = the version the API server prefers.
+      resource: ""    # Plural, lower-case resource name, e.g. fleetclusters.
+      # Dot path to a string field, e.g. status.oidcClient.name. Field names
+      # only, no list indexes.
+      fieldPath: ""
+    # Text put before and after the value read, e.g. prefix "oidc-client-"
+    # turns "east-1" into the audience "oidc-client-east-1".
+    prefix: ""
+    suffix: ""
+    # Scopes the hub requests to get a cluster's token. Each must contain
+    # "{audience}", which is replaced with the cluster's audience, so every
+    # cluster asks for its own. Empty = the scope Dex uses,
+    # ["audience:server:client_id:{audience}"]. 8 at most.
+    scopes: []
+    # Optional: let the controller add this hub's client to each cluster's
+    # sign-in client, as a trusted peer, so nobody does it by hand. Off unless
+    # resource is set. Needs fromObject, with clusterAnnotation and
+    # clusterLabel empty. The value read for a cluster names the object to
+    # change.
+    #
+    # It adds one entry to one list and changes nothing else. Uninstalling
+    # leaves the entries in place. Anyone who can write the fromObject field
+    # can make this hub a trusted peer of any object here, so read a field only
+    # a platform controller writes. See the README before turning it on.
+    trustedPeer:
+      group: ""       # API group, e.g. idp.example.com. "" is the core group.
+      version: ""     # e.g. v1. Empty = the version the API server prefers.
+      resource: ""    # Plural, lower-case resource name, e.g. oidcclients.
+      namespace: ""   # The one namespace that holds these objects.
+      # Dot path to a list of strings, e.g. spec.trustedPeers.
+      fieldPath: ""
+      # The entry to add. Empty = auth.oidc.clientID. Set it when the
+      # identity provider knows this hub's client under another ID.
+      value: ""
   # The controller pod. One replica; running two is not supported.
   controller:
     resources:
@@ -911,6 +974,28 @@ auth:
     # Required with clusterToken=access_token: the aud the access token must
     # carry.
     clusterTokenAudience: ""
+    # clusterAccess=token with clusterToken=id_token, Dex only: for clusters
+    # whose API servers (or the OIDC proxy in front of them) each trust a
+    # different OIDC client ID. Maps a cluster's ID, as in its /c/<id> URL in
+    # the Hub, to the client ID that cluster trusts and the scopes that make
+    # Dex issue a token for it:
+    #
+    #   clusterAudiences:
+    #     <cluster ID>:
+    #       audience: kube-cluster-a
+    #       scopes: ["audience:server:client_id:kube-cluster-a"]
+    #
+    # Each of those Dex clients must list this Hub's clientID in trustedPeers.
+    # Each cluster then gets a token only it accepts. Once you set this, list
+    # every cluster: one that is not listed gets no token. A cluster's ID
+    # exists once it has connected, so connect it first, then add it here.
+    # Changing the list signs everyone in again on their next cluster request.
+    # Two clusters can't share an audience: the Hub refuses to start. To drop
+    # a cluster on a later upgrade set its ID to null, because Helm keeps
+    # entries from earlier values.
+    # Empty = one token for every cluster. Requires radar-hub 1.18.1 or later;
+    # an older Hub ignores it, so the chart refuses to render.
+    clusterAudiences: {}
     # The claim that carries the user's email, in the ID token, the relayed
     # access token and MCP access tokens. Under clusterAccess=token it must be
     # the claim your API servers map to the username (claimMappings.username /

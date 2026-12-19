@@ -576,6 +576,104 @@
             "type": "string"
           }
         },
+        "tokenAudience": {
+          "type": "object",
+          "description": "Where the controller reads each cluster's sign-in token audience (the OIDC client ID its API server trusts). All sources empty = off.",
+          "properties": {
+            "clusterAnnotation": {
+              "type": "string",
+              "pattern": "^[^\\s,]*$",
+              "description": "Annotation key on the Cluster object whose value is the audience."
+            },
+            "clusterLabel": {
+              "type": "string",
+              "pattern": "^[^\\s,]*$",
+              "description": "Label key on the Cluster object whose value is the audience."
+            },
+            "fromObject": {
+              "type": "object",
+              "description": "A field of another object with the same namespace and name as the Cluster.",
+              "properties": {
+                "group": {
+                  "type": "string",
+                  "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$",
+                  "description": "API group. Empty is the core group."
+                },
+                "version": {
+                  "type": "string",
+                  "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$",
+                  "description": "API version. Empty = the version the API server prefers."
+                },
+                "resource": {
+                  "type": "string",
+                  "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$",
+                  "description": "Plural, lower-case resource name."
+                },
+                "fieldPath": {
+                  "type": "string",
+                  "pattern": "^([A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*)?$",
+                  "description": "Dot path to a string field, e.g. status.oidcClient.name. Field names only, no list indexes."
+                }
+              },
+              "additionalProperties": false
+            },
+            "trustedPeer": {
+              "type": "object",
+              "description": "Optional: add this hub's client to a list of strings on each cluster's sign-in client object. Off unless resource is set. Needs fromObject, with clusterAnnotation and clusterLabel empty.",
+              "properties": {
+                "group": {
+                  "type": "string",
+                  "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$",
+                  "description": "API group. Empty is the core group."
+                },
+                "version": {
+                  "type": "string",
+                  "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$",
+                  "description": "API version. Empty = the version the API server prefers."
+                },
+                "resource": {
+                  "type": "string",
+                  "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$",
+                  "description": "Plural, lower-case resource name."
+                },
+                "namespace": {
+                  "type": "string",
+                  "pattern": "^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)?$",
+                  "description": "The one namespace that holds the objects to change."
+                },
+                "fieldPath": {
+                  "type": "string",
+                  "pattern": "^([A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*)?$",
+                  "description": "Dot path to a list of strings, e.g. spec.trustedPeers."
+                },
+                "value": {
+                  "type": "string",
+                  "pattern": "^[^\\s\"\\\\]*$",
+                  "description": "The entry to add. Empty = auth.oidc.clientID."
+                }
+              },
+              "additionalProperties": false
+            },
+            "prefix": {
+              "type": "string",
+              "description": "Text put before the value read."
+            },
+            "suffix": {
+              "type": "string",
+              "description": "Text put after the value read."
+            },
+            "scopes": {
+              "type": "array",
+              "description": "Scopes the hub requests for a cluster's token, 8 at most. {audience} is replaced. Empty = audience:server:client_id:{audience}.",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "pattern": "^[^\\s,]+$"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
         "controller": {
           "type": "object",
           "properties": {
@@ -717,6 +815,22 @@
               "maxLength": 128,
               "pattern": "^[!-+\\--~]*$",
               "not": { "pattern": "^(-$|radar:|cloud:|system:)" }
+            },
+            "clusterAudiences": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["audience", "scopes"],
+                "properties": {
+                  "audience": { "type": "string", "minLength": 1 },
+                  "scopes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "type": "string", "minLength": 1 }
+                  }
+                }
+              }
             },
             "clusterToken": {
               "type": "string",

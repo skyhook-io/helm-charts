@@ -460,6 +460,19 @@ to 443 and 6443 only when the key is absent.
 {{- end }}
 
 {{/*
+Whether Cluster API join publishes a sign-in token audience per cluster: the
+feature is on and clusterAPIJoin.tokenAudience names at least one place to
+read the audience from. Returns "true" or "".
+*/}}
+{{- define "radar-hub.clusterAPIJoinTokenAudienceEnabled" -}}
+{{- $caj := .Values.clusterAPIJoin | default dict -}}
+{{- $ta := $caj.tokenAudience | default dict -}}
+{{- if and $caj.enabled (or $ta.clusterAnnotation $ta.clusterLabel ($ta.fromObject | default dict).resource) -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
 Refuses a Cluster API join configuration that cannot work or that would trust
 more than was asked for. Renders nothing. Included from secret.yaml with the
 chart's other guards.
@@ -524,6 +537,126 @@ chart's other guards.
 {{- end -}}
 {{- if regexMatch "[,[:space:]]" (toString ($caj.organization | default "")) -}}
 {{- fail (printf "clusterAPIJoin.organization is %q - set one organization id with no spaces or commas, or leave it empty on a hub with one organization" (toString $caj.organization)) -}}
+{{- end -}}
+{{- /* Token audience per cluster. */ -}}
+{{- $ta := $caj.tokenAudience | default dict -}}
+{{- $obj := $ta.fromObject | default dict -}}
+{{- $objGroup := toString ($obj.group | default "") -}}
+{{- $objVersion := toString ($obj.version | default "") -}}
+{{- $objResource := toString ($obj.resource | default "") -}}
+{{- $objFieldPath := toString ($obj.fieldPath | default "") -}}
+{{- range $key := list "group" "version" "fieldPath" -}}
+{{- if and (get $obj $key) (not $objResource) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.fromObject.%s is set but fromObject.resource is not, so the controller does not know which object to read - set fromObject.resource to the plural resource name, e.g. fleetclusters, or remove fromObject.%s" $key $key) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $objResource (not $objFieldPath) -}}
+{{- fail "clusterAPIJoin.tokenAudience.fromObject.resource is set but fromObject.fieldPath is not, so the controller does not know which field holds the audience - set fromObject.fieldPath, e.g. status.oidcClient.name" -}}
+{{- end -}}
+{{- range $key := list "clusterAnnotation" "clusterLabel" -}}
+{{- if regexMatch "[,[:space:]]" (toString (get $ta $key | default "")) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.%s is %q - give one key with no spaces or commas" $key (toString (get $ta $key))) -}}
+{{- end -}}
+{{- end -}}
+{{- /* The group and resource go into an RBAC rule as they are, so only
+       plain names pass: no wildcard, no list. */ -}}
+{{- if not (regexMatch "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$" $objGroup) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.fromObject.group is %q - give one API group, e.g. fleet.example.com, or leave it empty for the core group" $objGroup) -}}
+{{- end -}}
+{{- if not (regexMatch "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$" $objVersion) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.fromObject.version is %q - give one API version, e.g. v1beta1, or leave it empty to use the version the API server prefers" $objVersion) -}}
+{{- end -}}
+{{- if not (regexMatch "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$" $objResource) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.fromObject.resource is %q - give one plural, lower-case resource name, e.g. fleetclusters" $objResource) -}}
+{{- end -}}
+{{- if not (regexMatch "^([A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*)?$" $objFieldPath) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.fromObject.fieldPath is %q - give field names joined by dots, e.g. status.oidcClient.name; list indexes are not supported" $objFieldPath) -}}
+{{- end -}}
+{{- /* The hub takes 8 scopes at most for one cluster and refuses the
+       whole inventory beyond that. */ -}}
+{{- if gt (len ($ta.scopes | default list)) 8 -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.scopes has %d entries - the hub takes 8 at most for one cluster. Remove some" (len $ta.scopes)) -}}
+{{- end -}}
+{{- range $i, $scope := ($ta.scopes | default list) -}}
+{{- if or (not (kindIs "string" $scope)) (not $scope) (regexMatch "[,[:space:]]" (toString $scope)) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.scopes[%d] is %q - give one scope per entry, with no spaces or commas, e.g. audience:server:client_id:{audience}" $i (toString $scope)) -}}
+{{- end -}}
+{{- if not (contains "{audience}" $scope) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.scopes[%d] is %q - every scope must contain {audience}, so each cluster asks for its own. Put scopes that every sign-in needs in auth.oidc.scopes" $i $scope) -}}
+{{- end -}}
+{{- end -}}
+{{- /* Trusted peer: the group, resource and namespace go into a Role as
+       they are, so only plain names pass. */ -}}
+{{- $tp := $ta.trustedPeer | default dict -}}
+{{- $tpResource := toString ($tp.resource | default "") -}}
+{{- range $key := list "group" "version" "namespace" "fieldPath" "value" -}}
+{{- if and (get $tp $key) (not $tpResource) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.%s is set but trustedPeer.resource is not, so the controller does not know which objects to change - set trustedPeer.resource to the plural resource name, e.g. oidcclients, or remove trustedPeer.%s" $key $key) -}}
+{{- end -}}
+{{- end -}}
+{{- if $tpResource -}}
+{{- /* The value read names the object to change, so it may come only
+       from the other object. Anyone who can edit a Cluster can set an
+       annotation or a label on it, and those are read first. */ -}}
+{{- if not $objResource -}}
+{{- fail "clusterAPIJoin.tokenAudience.trustedPeer needs tokenAudience.fromObject: the value read for a cluster is the name of the object to change, and only a field of another object may name it. Set fromObject.resource and fromObject.fieldPath, or remove trustedPeer" -}}
+{{- end -}}
+{{- range $key := list "clusterAnnotation" "clusterLabel" -}}
+{{- if get $ta $key -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer can't be used with tokenAudience.%s: it is read before fromObject, and whoever can edit a Cluster object could then name any object to change. Clear tokenAudience.%s and read the audience from fromObject only, or remove trustedPeer" $key $key) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $tpResource) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.resource is %q - give one plural, lower-case resource name, e.g. oidcclients" $tpResource) -}}
+{{- end -}}
+{{- if not (regexMatch "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$" (toString ($tp.group | default ""))) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.group is %q - give one API group, e.g. idp.example.com, or leave it empty for the core group" (toString $tp.group)) -}}
+{{- end -}}
+{{- if not (regexMatch "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$" (toString ($tp.version | default ""))) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.version is %q - give one API version, e.g. v1, or leave it empty to use the version the API server prefers" (toString $tp.version)) -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" (toString ($tp.namespace | default ""))) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.namespace is %q - give the one namespace that holds the objects to change, e.g. idp. The controller gets patch there and nowhere else" (toString ($tp.namespace | default ""))) -}}
+{{- end -}}
+{{- $tpFieldPath := toString ($tp.fieldPath | default "") -}}
+{{- if or (not (regexMatch "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$" $tpFieldPath)) (eq $tpFieldPath "metadata") (hasPrefix "metadata." $tpFieldPath) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.fieldPath is %q - give the list's field names joined by dots, e.g. spec.trustedPeers; list indexes and fields under metadata are not supported" $tpFieldPath) -}}
+{{- end -}}
+{{- $tpValue := toString ($tp.value | default .Values.auth.oidc.clientID | default "") -}}
+{{- if or (not $tpValue) (regexMatch "[\"\\\\[:space:]]" $tpValue) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.value is %q - give the one entry to add, as the identity provider knows this hub's client, with no spaces or quotes. Empty uses auth.oidc.clientID" $tpValue) -}}
+{{- end -}}
+{{- end -}}
+{{- if include "radar-hub.clusterAPIJoinTokenAudienceEnabled" . -}}
+{{- /* The hub can only use the audience where auth.oidc.clusterAudiences
+       works: token mode, the ID token relayed, no MCP token exchange, and a
+       hub that has per-cluster ID tokens. Same conditions as that value's
+       guards in secret.yaml. */ -}}
+{{- $oidc := .Values.auth.oidc -}}
+{{- if ne $oidc.clusterAccess "token" -}}
+{{- fail "clusterAPIJoin.tokenAudience needs auth.oidc.clusterAccess=token: it chooses the token each cluster gets, and only token mode sends one." -}}
+{{- end -}}
+{{- if ne (default "id_token" $oidc.clusterToken) "id_token" -}}
+{{- fail "clusterAPIJoin.tokenAudience needs auth.oidc.clusterToken=id_token: the Hub can only ask for a per-cluster ID token." -}}
+{{- end -}}
+{{- $mcp := $oidc.mcpOAuth | default dict -}}
+{{- if and $mcp.enabled ($mcp.tokenExchange | default dict).strategy -}}
+{{- fail "clusterAPIJoin.tokenAudience can't be used with auth.oidc.mcpOAuth.tokenExchange: the exchange gets one token for every cluster. Turn one of the two off." -}}
+{{- end -}}
+{{- $taTag := default .Chart.AppVersion .Values.image.hub.tag | toString -}}
+{{- if not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+([-+].*)?$" $taTag) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience needs image.hub.tag to be a plain semver version of 1.18.1 or newer, for example 1.18.1. It resolves to %q, which this chart can't check. Tags such as a leading v, latest or a digest are refused because they can't be verified, not because they are necessarily old." $taTag) -}}
+{{- end -}}
+{{- $taMinimum := ternary ">=1.18.1-0" ">=1.18.1" (eq $taTag .Chart.AppVersion) -}}
+{{- if not (semverCompare $taMinimum $taTag) -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience needs radar-hub 1.18.1 or later; image.hub.tag resolves to %q. An older Hub has no per-cluster ID tokens and sends every cluster the same token." $taTag) -}}
+{{- end -}}
+{{- else -}}
+{{- range $key := list "prefix" "suffix" "scopes" -}}
+{{- if get $ta $key -}}
+{{- fail (printf "clusterAPIJoin.tokenAudience.%s is set but nothing says where to read the audience from, so it does nothing - set clusterAnnotation, clusterLabel or fromObject, or remove %s" $key $key) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- if include "radar-hub.clusterAPIJoinNetworkPolicyEnabled" . -}}
 {{- if not (include "radar-hub.clusterAPIJoinAPIServerPorts" . | fromJsonArray) -}}

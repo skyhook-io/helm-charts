@@ -344,6 +344,10 @@ spec:
             - name: RADAR_HUB_OIDC_CLUSTER_TOKEN_AUDIENCE
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.auth.oidc.clusterAudiences }}
+            - name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES
+              value: {{ toJson . | quote }}
+            {{- end }}
             {{- end }}
             {{- if .Values.auth.oidc.mcpOAuth.enabled }}
             - name: MCP_OAUTH_ENABLED
@@ -484,6 +488,13 @@ spec:
             {{- with $caj.issuers }}
             - name: HUB_CLUSTER_API_JOIN_ISSUERS
               value: {{ join "," . | quote }}
+            {{- end }}
+            {{- if include "radar-hub.clusterAPIJoinTokenAudienceEnabled" . }}
+            {{- /* The mounted file also carries each cluster's sign-in token
+                   audience, and the hub gives each such cluster its own ID
+                   token. */}}
+            - name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES_FROM_CLUSTER_API
+              value: "true"
             {{- end }}
             {{- end }}
             {{- if include "radar-hub.webTLSIsPublic" . }}
