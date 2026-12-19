@@ -14,6 +14,12 @@ Web image:      {{ include "radar-hub.webImage" . }}
 {{- $portForward := and $loopback (not (include "radar-hub.publicURLFronted" .)) }}
 Public URL:     {{ default "(not set - set hub.publicURL)" $publicURL }}{{ if $loopback }} (localhost: browser only, never given to agents){{ end }}
 Org name:       {{ .Values.hub.orgName }}
+{{- if include "radar-hub.clusterAPIJoinEnabled" . }}
+
+Cluster API join: enabled, watching {{ if .Values.clusterAPIJoin.allNamespaces }}every namespace{{ else }}{{ join ", " .Values.clusterAPIJoin.namespaces }}{{ end }}.
+  The controller can read every Secret there. Clusters join once it is ready:
+    kubectl rollout status deploy/{{ include "radar-hub.capiKeysyncName" . }} -n {{ .Release.Namespace }}
+{{- end }}
 
 Services:
   web: {{ .Values.service.web.type }} :{{ .Values.service.web.port }}{{ if include "radar-hub.inClusterTLS" . }}, :{{ .Values.service.web.tlsPort | default 443 }} https (self-signed){{ end }} (public entrypoint; nginx proxies API, agent, and MCP traffic)

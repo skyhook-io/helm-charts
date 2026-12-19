@@ -398,3 +398,153 @@ any whitespace removed, so a value pasted from `base64` with line breaks works.
 {{- define "radar-hub.oidcCAName" -}}
 {{- printf "%s-oidc-ca" (include "radar-hub.fullname" .) | trunc 63 | trimSuffix "-" }}
 {{- end }}
+
+{{/*
+Cluster API join. The controller's Deployment, ServiceAccount and RBAC share
+one name. The ConfigMap it writes and the hub mounts has its own.
+*/}}
+{{- define "radar-hub.capiKeysyncName" -}}
+{{- printf "%s-capi-keysync" (include "radar-hub.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{- define "radar-hub.clusterAPIJoinConfigMapName" -}}
+{{- printf "%s-cluster-api-join" (include "radar-hub.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+Whether Cluster API join is on. The map is absent when upgrading with
+--reuse-values from a release that predates it. Returns "true" or "".
+*/}}
+{{- define "radar-hub.clusterAPIJoinEnabled" -}}
+{{- if (.Values.clusterAPIJoin | default dict).enabled -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
+The ServiceAccounts the hub accepts tokens from, as a list. Falls back to
+radar/radar only when the key is absent (--reuse-values from an older
+release); an empty list set on purpose is refused by the validation below.
+*/}}
+{{- define "radar-hub.clusterAPIJoinServiceAccounts" -}}
+{{- $caj := .Values.clusterAPIJoin | default dict -}}
+{{- if hasKey $caj "serviceAccounts" -}}
+{{- toJson ($caj.serviceAccounts | default list) -}}
+{{- else -}}
+{{- toJson (list "radar/radar") -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Whether the controller's NetworkPolicy renders. On unless set to false.
+Returns "true" or "".
+*/}}
+{{- define "radar-hub.clusterAPIJoinNetworkPolicyEnabled" -}}
+{{- $np := (.Values.clusterAPIJoin | default dict).networkPolicy | default dict -}}
+{{- if or (not (hasKey $np "enabled")) $np.enabled -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
+API server ports the controller's NetworkPolicy opens, as a list. Falls back
+to 443 and 6443 only when the key is absent.
+*/}}
+{{- define "radar-hub.clusterAPIJoinAPIServerPorts" -}}
+{{- $np := (.Values.clusterAPIJoin | default dict).networkPolicy | default dict -}}
+{{- if hasKey $np "apiServerPorts" -}}
+{{- toJson ($np.apiServerPorts | default list) -}}
+{{- else -}}
+{{- toJson (list 443 6443) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Refuses a Cluster API join configuration that cannot work or that would trust
+more than was asked for. Renders nothing. Included from secret.yaml with the
+chart's other guards.
+*/}}
+{{- define "radar-hub.clusterAPIJoinValidate" -}}
+{{- $caj := .Values.clusterAPIJoin | default dict -}}
+{{- $np := $caj.networkPolicy | default dict -}}
+{{- range $key := list "enabled" "allNamespaces" "trustByDefault" -}}
+{{- if and (hasKey $caj $key) (not (kindIs "bool" (get $caj $key))) -}}
+{{- fail (printf "clusterAPIJoin.%s must be true or false without quotes, got %q. With --set-string it becomes text; use --set clusterAPIJoin.%s=true or false." $key (toString (get $caj $key)) $key) -}}
+{{- end -}}
+{{- end -}}
+{{- if and (hasKey $np "enabled") (not (kindIs "bool" $np.enabled)) -}}
+{{- fail (printf "clusterAPIJoin.networkPolicy.enabled must be true or false without quotes, got %q. With --set-string it becomes text; use --set clusterAPIJoin.networkPolicy.enabled=true or false." (toString $np.enabled)) -}}
+{{- end -}}
+{{- if $caj.enabled -}}
+{{- $namespaces := $caj.namespaces | default list -}}
+{{- if and (not $namespaces) (not $caj.allNamespaces) -}}
+{{- fail "clusterAPIJoin.enabled needs to know where your Cluster objects are - list their namespaces in clusterAPIJoin.namespaces, or set clusterAPIJoin.allNamespaces=true to watch every namespace" -}}
+{{- end -}}
+{{- if and $namespaces $caj.allNamespaces -}}
+{{- fail "clusterAPIJoin.namespaces and clusterAPIJoin.allNamespaces=true are both set - keep the namespace list and set allNamespaces=false, or empty the list to watch every namespace" -}}
+{{- end -}}
+{{- $seen := dict -}}
+{{- range $i, $ns := $namespaces -}}
+{{- if not (kindIs "string" $ns) -}}
+{{- fail (printf "clusterAPIJoin.namespaces[%d] must be a namespace name, got %v" $i $ns) -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" $ns) -}}
+{{- fail (printf "clusterAPIJoin.namespaces[%d] is %q, which is not a namespace name - use lower-case letters, digits and \"-\", one namespace per entry" $i $ns) -}}
+{{- end -}}
+{{- if hasKey $seen $ns -}}
+{{- fail (printf "clusterAPIJoin.namespaces lists %q twice - remove the duplicate" $ns) -}}
+{{- end -}}
+{{- $_ := set $seen $ns true -}}
+{{- end -}}
+{{- $serviceAccounts := include "radar-hub.clusterAPIJoinServiceAccounts" . | fromJsonArray -}}
+{{- if not $serviceAccounts -}}
+{{- fail "clusterAPIJoin.serviceAccounts is empty, so no cluster could join - list the ServiceAccount Radar runs as in the workload clusters, as <namespace>/<serviceaccount>, e.g. radar/radar" -}}
+{{- end -}}
+{{- range $i, $sa := $serviceAccounts -}}
+{{- if not (kindIs "string" $sa) -}}
+{{- fail (printf "clusterAPIJoin.serviceAccounts[%d] must be <namespace>/<serviceaccount>, e.g. radar/radar, got %v" $i $sa) -}}
+{{- end -}}
+{{- if contains "*" $sa -}}
+{{- fail (printf "clusterAPIJoin.serviceAccounts[%d] is %q - wildcards are not accepted; name each ServiceAccount exactly, as <namespace>/<serviceaccount>" $i $sa) -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?/[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$" $sa) -}}
+{{- fail (printf "clusterAPIJoin.serviceAccounts[%d] is %q - write it as exactly <namespace>/<serviceaccount>, e.g. radar/radar" $i $sa) -}}
+{{- end -}}
+{{- if eq (last (splitList "/" $sa)) "default" -}}
+{{- fail (printf "clusterAPIJoin.serviceAccounts[%d] is %q - the \"default\" ServiceAccount is refused because every pod without its own ServiceAccount runs as it; run Radar as a dedicated ServiceAccount and list that one" $i $sa) -}}
+{{- end -}}
+{{- end -}}
+{{- range $i, $issuer := ($caj.issuers | default list) -}}
+{{- if or (not (kindIs "string" $issuer)) (not $issuer) (regexMatch "[,[:space:]]" (toString $issuer)) -}}
+{{- fail (printf "clusterAPIJoin.issuers[%d] is %q - give one issuer per entry, exactly as the workload cluster's API server sets it (--service-account-issuer), with no spaces or commas" $i (toString $issuer)) -}}
+{{- end -}}
+{{- end -}}
+{{- range $i, $audience := ($caj.audiences | default list) -}}
+{{- $a := toString $audience -}}
+{{- $u := urlParse $a -}}
+{{- $host := regexReplaceAll ":[0-9]+$" $u.host "" | lower -}}
+{{- if or (not (kindIs "string" $audience)) (not (has $u.scheme (list "https" "http"))) (not $host) $u.userinfo (not (has $u.path (list "" "/"))) $u.query $u.fragment (contains "?" $a) (contains "#" $a) (contains "*" $a) (regexMatch "[[:space:],\\\\]" $a) -}}
+{{- fail (printf "clusterAPIJoin.audiences[%d] is %q - give another address of this hub as scheme and host only, e.g. https://hub.internal.example.com, with no path, user, query or wildcard" $i $a) -}}
+{{- end -}}
+{{- if and (eq $u.scheme "http") (not (or (eq $host "localhost") (eq $host "[::1]") (regexMatch "^127\\.[0-9]+\\.[0-9]+\\.[0-9]+$" $host))) -}}
+{{- fail (printf "clusterAPIJoin.audiences[%d] is %q - use https://; plain http is accepted only for localhost, 127.x.x.x and [::1]" $i $a) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (has ($caj.approval | default "auto") (list "auto" "manual")) -}}
+{{- fail (printf "clusterAPIJoin.approval must be \"auto\" or \"manual\", got %q" (toString $caj.approval)) -}}
+{{- end -}}
+{{- if regexMatch "[,[:space:]]" (toString ($caj.organization | default "")) -}}
+{{- fail (printf "clusterAPIJoin.organization is %q - set one organization id with no spaces or commas, or leave it empty on a hub with one organization" (toString $caj.organization)) -}}
+{{- end -}}
+{{- if include "radar-hub.clusterAPIJoinNetworkPolicyEnabled" . -}}
+{{- if not (include "radar-hub.clusterAPIJoinAPIServerPorts" . | fromJsonArray) -}}
+{{- fail "clusterAPIJoin.networkPolicy.apiServerPorts is empty, so the controller could not reach the Kubernetes API server - list its ports (443 and 6443 by default), or set clusterAPIJoin.networkPolicy.enabled=false" -}}
+{{- end -}}
+{{- range $i, $cidr := ($np.apiServerCIDRs | default list) -}}
+{{- if not (regexMatch "^([0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*/[0-9]{1,3})$" (toString $cidr)) -}}
+{{- fail (printf "clusterAPIJoin.networkPolicy.apiServerCIDRs[%d] is %q - write an address range such as 10.0.0.10/32" $i (toString $cidr)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
