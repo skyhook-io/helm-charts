@@ -1107,7 +1107,7 @@ auth:
     #           hub.publicURL, the chart's Ingress and HTTPRoute also route
     #           https://<host>/.well-known/oauth-authorization-server and
     #           /.well-known/openid-configuration followed by the path, then
-    #           /api/oauth. Needs radar-hub 1.19.0 or newer.
+    #           /api/oauth. Needs radar-hub 1.18.1 or newer.
     mcpOAuth:
       enabled: false
       server: ""

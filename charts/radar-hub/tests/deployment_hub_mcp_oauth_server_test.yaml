@@ -79,7 +79,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.mcpOAuth.enabled: true
       auth.oidc.mcpOAuth.server: hub
     asserts:
@@ -102,7 +102,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.mcpOAuth.enabled: true
       auth.oidc.mcpOAuth.server: hub
       auth.oidc.mcpOAuth.tokenExchange.audience: kube
@@ -177,7 +177,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.mcpOAuth.enabled: true
       auth.oidc.mcpOAuth.server: hub
     asserts:
@@ -188,7 +188,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.clusterAccess: token
       auth.oidc.clusterToken: access_token
       auth.oidc.clusterTokenAudience: https://radar.test.example/mcp
@@ -202,7 +202,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.clusterAccess: token
       auth.oidc.mcpOAuth.enabled: true
       auth.oidc.mcpOAuth.server: hub
@@ -216,7 +216,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.mcpOAuth.enabled: true
       auth.oidc.mcpOAuth.server: hub
       auth.oidc.mcpOAuth.audience: https://radar.test.example/mcp
@@ -229,7 +229,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.mcpOAuth.enabled: true
       auth.oidc.mcpOAuth.server: hub
       auth.oidc.mcpOAuth.scopes: ["openid"]
@@ -242,7 +242,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.mcpOAuth.enabled: true
       auth.oidc.mcpOAuth.server: hub
       auth.oidc.mcpOAuth.requiredScope: mcp
@@ -255,7 +255,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.useRefreshToken: false
       auth.oidc.mcpOAuth.enabled: true
       auth.oidc.mcpOAuth.server: hub
@@ -279,24 +279,24 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.18.1"
+      image.hub.tag: "1.18.0"
       auth.oidc.mcpOAuth.enabled: true
       auth.oidc.mcpOAuth.server: hub
     asserts:
       - failedTemplate:
-          errorMessage: "auth.oidc.mcpOAuth.server=hub needs radar-hub 1.19.0 or later; image.hub.tag resolves to \"1.18.1\". An older Hub ignores it and sends MCP clients to the identity provider."
+          errorMessage: "auth.oidc.mcpOAuth.server=hub needs radar-hub 1.18.1 or later; image.hub.tag resolves to \"1.18.0\". An older Hub ignores it and sends MCP clients to the identity provider."
 
   - it: refuses hub on a pre-release of the minimum set by hand
     template: templates/secret.yaml
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0-rc.1"
+      image.hub.tag: "1.18.1-rc.1"
       auth.oidc.mcpOAuth.enabled: true
       auth.oidc.mcpOAuth.server: hub
     asserts:
       - failedTemplate:
-          errorPattern: "needs radar-hub 1.19.0 or later"
+          errorPattern: "needs radar-hub 1.18.1 or later"
 
   - it: allows hub on a tag the chart can't read
     template: templates/secret.yaml
@@ -314,7 +314,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       auth.oidc.clusterAccess: token
       auth.oidc.clusterAudiences:
         cl_a:
@@ -330,7 +330,7 @@ tests:
     values:
       - values/cluster-api-join-token-mode.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
       auth.oidc.mcpOAuth.enabled: true
       auth.oidc.mcpOAuth.server: hub
@@ -347,7 +347,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       ingress.enabled: true
       ingress.hosts: [{host: radar.test.example}]
       auth.oidc.mcpOAuth.enabled: true
@@ -369,7 +369,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       hub.publicURL: https://radar.test.example/hub
       ingress.enabled: true
       ingress.hosts: [{host: radar.test.example}]
@@ -456,7 +456,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       httpRoute.enabled: true
       httpRoute.parentRefs: [{name: gw}]
       auth.oidc.mcpOAuth.enabled: true
@@ -474,7 +474,7 @@ tests:
     values:
       - values/oidc-base.yaml
     set:
-      image.hub.tag: "1.19.0"
+      image.hub.tag: "1.18.1"
       hub.publicURL: https://radar.test.example/hub
       httpRoute.enabled: true
       httpRoute.parentRefs: [{name: gw}]
