@@ -958,7 +958,7 @@
                 "server": {
                   "type": "string",
                   "enum": ["", "idp", "hub"],
-                  "description": "Where MCP clients sign in. \"\" or \"idp\": at the identity provider. \"hub\": through the Hub's own sign-in, with nothing to register at the identity provider for MCP. Needs radar-hub 1.19.0 or newer."
+                  "description": "Where MCP clients sign in. \"\" or \"idp\": at the identity provider. \"hub\": through the Hub's own sign-in, with nothing to register at the identity provider for MCP. Needs radar-hub 1.18.1 or newer."
                 },
                 "scopes": { "type": "array", "items": { "type": "string" } },
                 "audience": { "type": "string" },

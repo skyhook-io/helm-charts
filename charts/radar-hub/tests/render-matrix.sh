@@ -877,7 +877,7 @@ echo "MCP clients signing in through the hub"
 # server=hub: the hub signs MCP clients in itself. "" and idp must render
 # exactly what MCP sign-in rendered before the setting existed. The hub
 # Deployment is compared because the bundled Postgres password is random.
-MOS=("${OIDCP[@]}" --set auth.oidc.mcpOAuth.enabled=true --set auth.oidc.mcpOAuth.server=hub --set image.hub.tag=1.19.0)
+MOS=("${OIDCP[@]}" --set auth.oidc.mcpOAuth.enabled=true --set auth.oidc.mcpOAuth.server=hub --set image.hub.tag=1.18.1)
 IDPALL=("${OIDCP[@]}" --set auth.oidc.mcpOAuth.enabled=true --set auth.oidc.mcpOAuth.audience=c --set auth.oidc.mcpOAuth.requiredScope=mcp --set 'auth.oidc.mcpOAuth.scopes={openid}')
 if [ "$(render "${IDPALL[@]}" --show-only templates/deployment-hub.yaml)" = "$(render "${IDPALL[@]}" --set auth.oidc.mcpOAuth.server=idp --show-only templates/deployment-hub.yaml)" ]; then printf '  ok    %-46s %s\n' "idp renders the same as the default" same
 else printf '  FAIL  %-46s %s\n' "idp renders the same as the default" different; fails=$((fails+1)); fi
@@ -889,9 +889,9 @@ refuses "hub + audience"                         'auth.oidc.mcpOAuth.audience on
 refuses "hub + scopes"                           'auth.oidc.mcpOAuth.scopes only applies' "${MOS[@]}" --set 'auth.oidc.mcpOAuth.scopes={openid}'
 refuses "hub + requiredScope"                    'auth.oidc.mcpOAuth.requiredScope only applies' "${MOS[@]}" --set auth.oidc.mcpOAuth.requiredScope=mcp
 refuses "hub without refresh tokens"             'auth.oidc.mcpOAuth.server=hub needs auth.oidc.useRefreshToken=true' "${MOS[@]}" --set auth.oidc.useRefreshToken=false
-refuses "hub on hub 1.18.1"                      'auth.oidc.mcpOAuth.server=hub needs radar-hub 1.19.0 or later' "${MOS[@]}" --set image.hub.tag=1.18.1
+refuses "hub on hub 1.18.0"                      'auth.oidc.mcpOAuth.server=hub needs radar-hub 1.18.1 or later' "${MOS[@]}" --set image.hub.tag=1.18.0
 check   "hub on hub latest"                      render "${MOS[@]}" --set image.hub.tag=latest
-check   "hub + Cluster API token audience"       render "${TOK[@]}" "${ANN[@]}" --set auth.oidc.mcpOAuth.enabled=true --set auth.oidc.mcpOAuth.server=hub --set image.hub.tag=1.19.0
+check   "hub + Cluster API token audience"       render "${TOK[@]}" "${ANN[@]}" --set auth.oidc.mcpOAuth.enabled=true --set auth.oidc.mcpOAuth.server=hub --set image.hub.tag=1.18.1
 check   "hub + per-cluster audiences"            render "${MOS[@]}" --set auth.oidc.clusterAccess=token --set auth.oidc.clusterAudiences.c1.audience=kube-a --set 'auth.oidc.clusterAudiences.c1.scopes={audience:server:client_id:kube-a}'
 has   "Ingress + hub: authorization server path" '^ +- path: /\.well-known/oauth-authorization-server/hub/api/oauth$' "${HP[@]}" "${INGH[@]}" "${MOS[@]}" --show-only templates/ingress.yaml
 has   "Ingress + hub: OpenID discovery path"     '^ +- path: /\.well-known/openid-configuration/hub/api/oauth$' "${HP[@]}" "${INGH[@]}" "${MOS[@]}" --show-only templates/ingress.yaml

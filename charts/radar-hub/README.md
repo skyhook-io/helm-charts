@@ -152,7 +152,7 @@ auth:
 
 People sign in to the hub with your identity provider as usual, and their MCP clients use that sign-in. There is nothing to register at the identity provider for MCP. It works when clusters use people's own tokens (`auth.oidc.clusterAccess: token`), including one audience per cluster. When a person's hub sign-in ends, their MCP clients stop working until they sign in to the hub again.
 
-**Requirements.** radar-hub 1.19.0 or later and `auth.oidc.useRefreshToken: true` (the default). Leave `auth.oidc.mcpOAuth.scopes`, `audience`, `requiredScope` and `tokenExchange` empty: they apply only when MCP clients sign in at the identity provider. The chart refuses to render when any of these is wrong.
+**Requirements.** radar-hub 1.18.1 or later and `auth.oidc.useRefreshToken: true` (the default). Leave `auth.oidc.mcpOAuth.scopes`, `audience`, `requiredScope` and `tokenExchange` empty: they apply only when MCP clients sign in at the identity provider. The chart refuses to render when any of these is wrong.
 
 Apps served from the same host share one browser origin with the hub: a page of any of them can act in the hub as the person who has it open. Serve the hub under a path only next to apps you trust.
 
