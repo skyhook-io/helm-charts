@@ -262,6 +262,19 @@ true
 {{- end }}
 
 {{/*
+Whether MCP clients also look up the hub's own sign-in server outside the path.
+With auth.oidc.mcpOAuth.server=hub its issuer is <hub.publicURL>/api/oauth, and
+clients read its metadata at /.well-known/oauth-authorization-server and
+/.well-known/openid-configuration followed by the path, then /api/oauth.
+Returns "true" or "".
+*/}}
+{{- define "radar-hub.mcpAuthServerMetadataOutsideBasePath" -}}
+{{- if and (include "radar-hub.mcpMetadataOutsideBasePath" .) (eq .Values.auth.oidc.mcpOAuth.server "hub") -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
 Whether hub.publicURL names this machine: localhost, a *.localhost name,
 127.x.x.x, [::1], or the unspecified 0.0.0.0 and [::], with any port. Such a
 hub has no public address and is opened with kubectl port-forward. The hub

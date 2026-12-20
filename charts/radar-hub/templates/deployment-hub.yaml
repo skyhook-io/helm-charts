@@ -350,6 +350,13 @@ spec:
             {{- end }}
             {{- end }}
             {{- if .Values.auth.oidc.mcpOAuth.enabled }}
+            {{- /* server=hub: the hub signs MCP clients in itself. It refuses
+                   to start with MCP_OAUTH_ENABLED or the token exchange set,
+                   and reads none of the settings for tokens issued by the IdP. */}}
+            {{- if eq .Values.auth.oidc.mcpOAuth.server "hub" }}
+            - name: RADAR_HUB_MCP_OAUTH_SERVER
+              value: "hub"
+            {{- else }}
             - name: MCP_OAUTH_ENABLED
               value: "true"
             {{- with .Values.auth.oidc.mcpOAuth.scopes }}
@@ -376,6 +383,7 @@ spec:
             {{- with .scopes }}
             - name: RADAR_HUB_MCP_TOKEN_EXCHANGE_SCOPES
               value: {{ join " " . | quote }}
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- end }}

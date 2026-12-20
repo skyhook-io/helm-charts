@@ -873,6 +873,34 @@ check "any listed Ingress path renders"          render "${INGH[@]}" --set 'ingr
 check "any callback URL renders"                 render "${OIDCP[@]}" --set auth.oidc.callbackURL=https://other.example/cb
 rm -rf "$scratch"
 
+echo "MCP clients signing in through the hub"
+# server=hub: the hub signs MCP clients in itself. "" and idp must render
+# exactly what MCP sign-in rendered before the setting existed. The hub
+# Deployment is compared because the bundled Postgres password is random.
+MOS=("${OIDCP[@]}" --set auth.oidc.mcpOAuth.enabled=true --set auth.oidc.mcpOAuth.server=hub --set image.hub.tag=1.19.0)
+IDPALL=("${OIDCP[@]}" --set auth.oidc.mcpOAuth.enabled=true --set auth.oidc.mcpOAuth.audience=c --set auth.oidc.mcpOAuth.requiredScope=mcp --set 'auth.oidc.mcpOAuth.scopes={openid}')
+if [ "$(render "${IDPALL[@]}" --show-only templates/deployment-hub.yaml)" = "$(render "${IDPALL[@]}" --set auth.oidc.mcpOAuth.server=idp --show-only templates/deployment-hub.yaml)" ]; then printf '  ok    %-46s %s\n' "idp renders the same as the default" same
+else printf '  FAIL  %-46s %s\n' "idp renders the same as the default" different; fails=$((fails+1)); fi
+envis "hub: the hub is told"                     RADAR_HUB_MCP_OAUTH_SERVER hub "${MOS[@]}"
+lacks "hub: no IdP MCP settings"                 'MCP_OAUTH_ENABLED|RADAR_HUB_MCP_OAUTH_(SCOPES|AUDIENCE|REQUIRED_SCOPE)|RADAR_HUB_MCP_TOKEN_EXCHANGE' "${MOS[@]}" --set auth.oidc.mcpOAuth.tokenExchange.audience=kube
+lacks "default: the hub is not told"             'RADAR_HUB_MCP_OAUTH_SERVER' "${OIDCP[@]}" --set auth.oidc.mcpOAuth.enabled=true
+refuses "hub + token exchange"                   'auth.oidc.mcpOAuth.tokenExchange only applies when MCP clients sign in at the identity provider' "${MOS[@]}" --set auth.oidc.clusterAccess=token --set auth.oidc.mcpOAuth.tokenExchange.strategy=rfc8693
+refuses "hub + audience"                         'auth.oidc.mcpOAuth.audience only applies' "${MOS[@]}" --set auth.oidc.mcpOAuth.audience=c
+refuses "hub + scopes"                           'auth.oidc.mcpOAuth.scopes only applies' "${MOS[@]}" --set 'auth.oidc.mcpOAuth.scopes={openid}'
+refuses "hub + requiredScope"                    'auth.oidc.mcpOAuth.requiredScope only applies' "${MOS[@]}" --set auth.oidc.mcpOAuth.requiredScope=mcp
+refuses "hub without refresh tokens"             'auth.oidc.mcpOAuth.server=hub needs auth.oidc.useRefreshToken=true' "${MOS[@]}" --set auth.oidc.useRefreshToken=false
+refuses "hub on hub 1.18.1"                      'auth.oidc.mcpOAuth.server=hub needs radar-hub 1.19.0 or later' "${MOS[@]}" --set image.hub.tag=1.18.1
+check   "hub on hub latest"                      render "${MOS[@]}" --set image.hub.tag=latest
+check   "hub + Cluster API token audience"       render "${TOK[@]}" "${ANN[@]}" --set auth.oidc.mcpOAuth.enabled=true --set auth.oidc.mcpOAuth.server=hub --set image.hub.tag=1.19.0
+check   "hub + per-cluster audiences"            render "${MOS[@]}" --set auth.oidc.clusterAccess=token --set auth.oidc.clusterAudiences.c1.audience=kube-a --set 'auth.oidc.clusterAudiences.c1.scopes={audience:server:client_id:kube-a}'
+has   "Ingress + hub: authorization server path" '^ +- path: /\.well-known/oauth-authorization-server/hub/api/oauth$' "${HP[@]}" "${INGH[@]}" "${MOS[@]}" --show-only templates/ingress.yaml
+has   "Ingress + hub: OpenID discovery path"     '^ +- path: /\.well-known/openid-configuration/hub/api/oauth$' "${HP[@]}" "${INGH[@]}" "${MOS[@]}" --show-only templates/ingress.yaml
+lacks "Ingress + idp: no authorization server"   'oauth-authorization-server|openid-configuration' "${HP[@]}" "${INGH[@]}" "${MCPP[@]}" --show-only templates/ingress.yaml
+lacks "Ingress + hub, no path: nothing added"    'well-known' "${INGH[@]}" "${MOS[@]}" --show-only templates/ingress.yaml
+has   "HTTPRoute + hub: authorization server"    '^ +value: /\.well-known/oauth-authorization-server/hub/api/oauth$' "${HP[@]}" "${RT[@]}" "${MOS[@]}" --show-only templates/httproute.yaml
+has   "HTTPRoute + hub: OpenID discovery path"   '^ +value: /\.well-known/openid-configuration/hub/api/oauth$' "${HP[@]}" "${RT[@]}" "${MOS[@]}" --show-only templates/httproute.yaml
+lacks "HTTPRoute + hub, no path: nothing added"  'well-known' "${RT[@]}" "${MOS[@]}" --show-only templates/httproute.yaml
+
 echo "white-label logos"
 LOGO=iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==
 envis "logo sets the file env"              RADAR_HUB_BRAND_LOGO_FILE /etc/radar-hub-branding/logo --set branding.logo=$LOGO

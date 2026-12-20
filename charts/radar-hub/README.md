@@ -134,8 +134,25 @@ ingress:
 - Forward `/hub` and everything below it with the path unchanged. Do not strip or rewrite `/hub`: the hub expects it and answers 404 without it.
 - Allow WebSocket upgrades on `/hub/agent`. Radar agents hold that connection open.
 - With `auth.oidc.mcpOAuth.enabled`, also forward `/.well-known/oauth-protected-resource/hub` and `/.well-known/oauth-protected-resource/hub/mcp`. MCP clients that follow RFC 9728 look up the hub's sign-in details there, outside `/hub`.
+- With `auth.oidc.mcpOAuth.server: hub` as well, also forward `/.well-known/oauth-authorization-server/hub/api/oauth` and `/.well-known/openid-configuration/hub/api/oauth`. MCP clients look up the hub's sign-in server there.
 
-If you list `ingress.hosts[].paths` yourself, the chart renders them as written and adds nothing, so include a `Prefix` path for `/hub` and, for MCP sign-in, the two `Exact` paths above.
+If you list `ingress.hosts[].paths` yourself, the chart renders them as written and adds nothing, so include a `Prefix` path for `/hub` and, for MCP sign-in, the `Exact` paths above.
+
+## MCP clients signing in through the hub
+
+By default, MCP clients such as Claude Code and Cursor sign in at your identity provider. To have them sign in through the hub's own sign-in instead:
+
+```yaml
+auth:
+  oidc:
+    mcpOAuth:
+      enabled: true
+      server: hub
+```
+
+People sign in to the hub with your identity provider as usual, and their MCP clients use that sign-in. There is nothing to register at the identity provider for MCP. It works when clusters use people's own tokens (`auth.oidc.clusterAccess: token`), including one audience per cluster. When a person's hub sign-in ends, their MCP clients stop working until they sign in to the hub again.
+
+**Requirements.** radar-hub 1.19.0 or later and `auth.oidc.useRefreshToken: true` (the default). Leave `auth.oidc.mcpOAuth.scopes`, `audience`, `requiredScope` and `tokenExchange` empty: they apply only when MCP clients sign in at the identity provider. The chart refuses to render when any of these is wrong.
 
 Apps served from the same host share one browser origin with the hub: a page of any of them can act in the hub as the person who has it open. Serve the hub under a path only next to apps you trust.
 

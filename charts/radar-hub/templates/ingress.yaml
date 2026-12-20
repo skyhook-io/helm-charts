@@ -20,8 +20,9 @@ disable this and write their own.
 
 A host with no paths gets one Prefix path: the path in hub.publicURL, or "/"
 when it has none. With MCP sign-in on, a hub under a path also gets the two
-RFC 9728 metadata addresses, which sit outside that path. Paths a host lists
-are rendered as written.
+RFC 9728 metadata addresses, which sit outside that path. When the hub signs
+MCP clients in itself (server=hub), it also gets the two metadata addresses of
+the hub's sign-in server. Paths a host lists are rendered as written.
 */}}
 {{- $basePath := include "radar-hub.basePath" . -}}
 {{- $defaultPaths := list (dict "path" (default "/" $basePath) "pathType" "Prefix") -}}
@@ -29,6 +30,11 @@ are rendered as written.
 {{- $defaultPaths = concat $defaultPaths (list
       (dict "path" (printf "/.well-known/oauth-protected-resource%s" $basePath) "pathType" "Exact")
       (dict "path" (printf "/.well-known/oauth-protected-resource%s/mcp" $basePath) "pathType" "Exact")) -}}
+{{- end }}
+{{- if include "radar-hub.mcpAuthServerMetadataOutsideBasePath" . -}}
+{{- $defaultPaths = concat $defaultPaths (list
+      (dict "path" (printf "/.well-known/oauth-authorization-server%s/api/oauth" $basePath) "pathType" "Exact")
+      (dict "path" (printf "/.well-known/openid-configuration%s/api/oauth" $basePath) "pathType" "Exact")) -}}
 {{- end }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress

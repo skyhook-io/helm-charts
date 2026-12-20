@@ -1093,8 +1093,24 @@ auth:
     # scopes, audience, requiredScope and tokenExchange need Hub 1.12.0 or
     # newer: an older Hub ignores them and accepts only <hub.publicURL>/mcp as
     # the audience.
+    #
+    # server: where MCP clients sign in.
+    #   "" or "idp" -> at the IdP, as described above.
+    #   "hub" -> through the Hub's own sign-in page. People sign in to the Hub
+    #           with this IdP as usual, and MCP clients use that sign-in.
+    #           Nothing to register at the IdP for MCP. Works with
+    #           clusterAccess=token, including one audience per cluster
+    #           (clusterAudiences, clusterAPIJoin.tokenAudience). Leave scopes,
+    #           audience, requiredScope and tokenExchange empty, and keep
+    #           useRefreshToken on: MCP clients stay signed in only while the
+    #           Hub can renew the person's sign-in. With a path in
+    #           hub.publicURL, the chart's Ingress and HTTPRoute also route
+    #           https://<host>/.well-known/oauth-authorization-server and
+    #           /.well-known/openid-configuration followed by the path, then
+    #           /api/oauth. Needs radar-hub 1.19.0 or newer.
     mcpOAuth:
       enabled: false
+      server: ""
       scopes: []
       audience: ""
       requiredScope: ""
@@ -1165,7 +1181,8 @@ ingress:
   # gets one Prefix path: the path in hub.publicURL, or "/" when it has none.
   # With auth.oidc.mcpOAuth.enabled and a path in hub.publicURL, it also gets
   # the two Exact paths under /.well-known/oauth-protected-resource that MCP
-  # clients look up. Paths you list replace all of these and render as
+  # clients look up, and with auth.oidc.mcpOAuth.server=hub two more for the
+  # Hub's sign-in server. Paths you list replace all of these and render as
   # written; with a path in hub.publicURL, one of them must be a Prefix path
   # that covers it.
   # host: "" makes a rule with no host, which matches every hostname and a
@@ -1202,7 +1219,8 @@ httpRoute:
   # the path in hub.publicURL, or "/" when it has none. With
   # auth.oidc.mcpOAuth.enabled and a path in hub.publicURL, the rule also
   # matches the two Exact paths under /.well-known/oauth-protected-resource
-  # that MCP clients look up.
+  # that MCP clients look up, and with auth.oidc.mcpOAuth.server=hub two more
+  # for the Hub's sign-in server.
   # Non-empty rules replace that default and pass through unchanged — multiple
   # path prefixes, per-route timeouts, filters, or alternate backends.
   rules: []
