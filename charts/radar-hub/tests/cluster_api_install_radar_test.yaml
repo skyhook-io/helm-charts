@@ -716,7 +716,19 @@ tests:
       clusterAPIJoin.radar.values.auth.kubernetesCredentials: impersonate
     asserts:
       - failedTemplate:
-          errorPattern: "sets auth.kubernetesCredentials=impersonate, but with auth.oidc.clusterAccess=token .* Remove auth.kubernetesCredentials from clusterAPIJoin.radar.values; the chart sets it to user-token"
+          errorPattern: "sets auth.kubernetesCredentials=\"impersonate\", but with auth.oidc.clusterAccess=token .* Remove auth.kubernetesCredentials from clusterAPIJoin.radar.values; the chart sets it to user-token"
+
+  - it: refuses an empty credentials override under token, which Radar reads as impersonate
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.values.auth.kubernetesCredentials: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "sets auth.kubernetesCredentials=\"\", but with auth.oidc.clusterAccess=token"
 
   - it: refuses the hub-role bindings under token, which Radar refuses
     template: templates/secret.yaml
