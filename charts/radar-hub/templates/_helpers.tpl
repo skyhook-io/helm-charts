@@ -550,6 +550,13 @@ holds.
 {{- end }}
 
 {{/*
+The hub's cluster access mode: roles, idp or token. Empty means roles.
+*/}}
+{{- define "radar-hub.clusterAccess" -}}
+{{- (((.Values.auth | default dict).oidc | default dict).clusterAccess | default "roles") | toString -}}
+{{- end }}
+
+{{/*
 Refuses an clusterAPIJoin.radar configuration that cannot work. Renders nothing.
 Called from radar-hub.clusterAPIJoinValidate.
 */}}
@@ -596,6 +603,23 @@ Called from radar-hub.clusterAPIJoinValidate.
 {{- if hasKey $radarCloud $key -}}
 {{- fail (printf "%s.values sets cloud.%s, which Radar refuses when it joins with its ServiceAccount token: the hub names each cluster after its Cluster object. Remove cloud.%s from %s.values" $prefix $key $key $prefix) -}}
 {{- end -}}
+{{- end -}}
+{{- /* Cluster access. The installer sets what each mode needs; an override
+       that contradicts the mode would install Radar the hub can't use. */ -}}
+{{- $radarValues := $ir.values | default dict -}}
+{{- $radarAuth := ternary $radarValues.auth dict (kindIs "map" $radarValues.auth) -}}
+{{- $credentials := toString ((get $radarAuth "kubernetesCredentials") | default "") -}}
+{{- $defaultRbac := ternary $radarCloud.defaultRbac dict (kindIs "map" $radarCloud.defaultRbac) -}}
+{{- $access := include "radar-hub.clusterAccess" . -}}
+{{- if eq $access "token" -}}
+{{- if and (hasKey $radarAuth "kubernetesCredentials") (ne $credentials "user-token") -}}
+{{- fail (printf "%s.values sets auth.kubernetesCredentials=%q, but with auth.oidc.clusterAccess=token Radar must call the API server with each person's own token: the hub refuses a cluster whose Radar does anything else. Remove auth.kubernetesCredentials from %s.values; the chart sets it to user-token" $prefix $credentials $prefix) -}}
+{{- end -}}
+{{- if and (hasKey $defaultRbac "create") (ne (toString $defaultRbac.create) "false") -}}
+{{- fail (printf "%s.values sets cloud.defaultRbac.create=%s, but with auth.oidc.clusterAccess=token Radar refuses the hub-role bindings: people's access comes from your own RBAC on their Kubernetes username and groups. Remove cloud.defaultRbac.create from %s.values; the chart sets it to false" $prefix (toString $defaultRbac.create) $prefix) -}}
+{{- end -}}
+{{- else if eq $credentials "user-token" -}}
+{{- fail (printf "%s.values sets auth.kubernetesCredentials=user-token, but the hub sends people's own tokens to clusters only with auth.oidc.clusterAccess=token, and it is %s. Remove auth.kubernetesCredentials from %s.values, or set auth.oidc.clusterAccess=token" $prefix $access $prefix) -}}
 {{- end -}}
 {{- $saName := include "radar-hub.installRadarServiceAccountName" . -}}
 {{- if contains "{{" $saName -}}

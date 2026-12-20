@@ -584,20 +584,73 @@ sa_agrees "ServiceAccount: a 53 character release"   a23456789012345678901234567
 sa_agrees "ServiceAccount: fullnameOverride"         agent --set fullnameOverride=viewer
 sa_agrees "ServiceAccount: nameOverride"             my-view --set nameOverride=view
 sa_agrees "ServiceAccount: serviceAccount.name"      agent --set serviceAccount.name=custom
-# The values the chart fills in must be values the Radar chart accepts. The
-# Radar chart in this repository is the last published one; until it has
-# cloud.enrollment.serviceAccountToken there is nothing to check it against here.
-if grep -q serviceAccountToken "$RADAR_CHART/values.yaml"; then
-  render "${IR[@]}" --show-only templates/cluster-api-install-radar.yaml | python3 -c '
+# The values the chart fills in must be values the Radar chart accepts, in
+# every cluster access mode, and must give Radar the access the hub expects.
+# The Radar chart in this repository is the last published one; until it has
+# cloud.enrollment.serviceAccountToken there is nothing to check it against
+# here. Point RADAR_CHART at deploy/helm/radar of a Radar checkout that has it.
+OIDC=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s)
+IDP=("${OIDC[@]}" --set auth.oidc.clusterAccess=idp --set auth.oidc.groupsClaim=groups)
+TOKEN=("${OIDC[@]}" --set auth.oidc.clusterAccess=token --set auth.oidc.useRefreshToken=true)
+radar_values="${TMPDIR:-/tmp}/install-radar-values.$$.yaml"
+radar_out="${TMPDIR:-/tmp}/install-radar-render.$$.yaml"
+# radar_renders <description> <hub args...>: renders the hub chart, takes the
+# HelmChartProxy's valuesTemplate and renders the Radar chart with it, into
+# $radar_out. Returns 1, and counts a failure, when either render fails.
+radar_renders() {
+  local desc="$1"; shift
+  if ! render "${IR[@]}" "$@" --show-only templates/cluster-api-install-radar.yaml | python3 -c '
 import sys, yaml
 doc = next(d for d in yaml.safe_load_all(sys.stdin) if d)
-sys.stdout.write(doc["spec"]["valuesTemplate"].replace("{{ .Cluster.metadata.name }}", "c1"))' > "${TMPDIR:-/tmp}/install-radar-values.$$.yaml"
-  if out=$(helm template radar "$RADAR_CHART" -n radar -f "${TMPDIR:-/tmp}/install-radar-values.$$.yaml" 2>&1 >/dev/null); then printf '  ok    %-46s %s\n' "the Radar chart accepts the values" "render"
-  else printf '  FAIL  %-46s %s\n' "the Radar chart accepts the values" "$(echo "$out" | head -3)"; fails=$((fails+1)); fi
-  rm -f "${TMPDIR:-/tmp}/install-radar-values.$$.yaml"
+sys.stdout.write(doc["spec"]["valuesTemplate"].replace("{{ .Cluster.metadata.name }}", "c1"))' > "$radar_values" 2>/dev/null; then
+    printf '  FAIL  %-46s %s\n' "$desc" "the hub chart did not render"; fails=$((fails+1)); return 1
+  fi
+  local out
+  if out=$(helm template radar "$RADAR_CHART" -n radar -f "$radar_values" 2>&1 > "$radar_out"); then return 0; fi
+  printf '  FAIL  %-46s %s\n' "$desc" "$(echo "$out" | head -3)"; fails=$((fails+1)); return 1
+}
+# radar_access <description> <credentials: user-token|impersonate> <hub-role bindings: yes|no> <hub args...>
+radar_access() {
+  local desc="$1" creds="$2" bindings="$3"; shift 3
+  radar_renders "$desc" "$@" || return
+  local got_creds=impersonate got_bindings=no
+  grep -A1 -E '^\s+- name: RADAR_AUTH_K8S_CREDENTIALS$' "$radar_out" | grep -qE 'value: "?user-token"?$' && got_creds=user-token
+  grep -qE '^\s+name: radar:owner$' "$radar_out" && got_bindings=yes
+  if [ "$got_creds" = "$creds" ] && [ "$got_bindings" = "$bindings" ]; then
+    printf '  ok    %-46s %s, hub-role bindings %s\n' "$desc" "$got_creds" "$got_bindings"
+  else
+    printf '  FAIL  %-46s got %s, hub-role bindings %s; want %s, %s\n' "$desc" "$got_creds" "$got_bindings" "$creds" "$bindings"; fails=$((fails+1))
+  fi
+}
+if grep -q serviceAccountToken "$RADAR_CHART/values.yaml"; then
+  radar_access "Radar chart, roles"                     impersonate yes
+  radar_access "Radar chart, idp"                       impersonate no  "${IDP[@]}"
+  radar_access "Radar chart, token"                     user-token  no  "${TOKEN[@]}"
+  radar_access "Radar chart, idp + defaultRbac.create=true" impersonate yes "${IDP[@]}" --set $IRV.cloud.defaultRbac.create=true
+  # A proxy in front of the API server is per site: the operator adds it to
+  # clusterAPIJoin.radar.values and it reaches Radar as given.
+  if grep -q userTokenServer "$RADAR_CHART/values.yaml"; then
+    if radar_renders "Radar chart, token + userTokenServer" "${TOKEN[@]}" --set $IRV.auth.userTokenServer.url=https://oidc-proxy.example; then
+      if grep -qF 'https://oidc-proxy.example' "$radar_out"; then
+        printf '  ok    %-46s %s\n' "Radar chart, token + userTokenServer" "render, proxy passed"
+      else
+        printf '  FAIL  %-46s %s\n' "Radar chart, token + userTokenServer" "the proxy address is not in the render"; fails=$((fails+1))
+      fi
+    fi
+  else
+    printf '  skip  %-46s %s\n' "Radar chart, token + userTokenServer" "this Radar chart has no auth.userTokenServer"
+  fi
+  rm -f "$radar_values" "$radar_out"
 else
-  printf '  skip  %-46s %s\n' "the Radar chart accepts the values" "charts/radar has no cloud.enrollment.serviceAccountToken yet"
+  printf '  skip  %-46s %s\n' "the Radar chart accepts the values" "$RADAR_CHART has no cloud.enrollment.serviceAccountToken yet"
 fi
+check "token + Radar impersonating"             refuse "${IR[@]}" "${TOKEN[@]}" --set $IRV.auth.kubernetesCredentials=impersonate
+check "token + hub-role bindings"               refuse "${IR[@]}" "${TOKEN[@]}" --set $IRV.cloud.defaultRbac.create=true
+check "token + hub-role bindings as text"       refuse "${IR[@]}" "${TOKEN[@]}" --set-string $IRV.cloud.defaultRbac.create=true
+check "token + the values it sets anyway"       render "${IR[@]}" "${TOKEN[@]}" --set $IRV.auth.kubernetesCredentials=user-token --set $IRV.cloud.defaultRbac.create=false
+check "roles + Radar on people's tokens"        refuse "${IR[@]}" --set $IRV.auth.kubernetesCredentials=user-token
+check "idp + Radar on people's tokens"          refuse "${IR[@]}" "${IDP[@]}" --set $IRV.auth.kubernetesCredentials=user-token
+check "roles + no hub-role bindings"            render "${IR[@]}" --set $IRV.cloud.defaultRbac.create=false
 
 echo "web certificate"
 has   "selfSigned renders the TLS Secret"       'name: t-radar-hub-web-tls' "${SS[@]}"

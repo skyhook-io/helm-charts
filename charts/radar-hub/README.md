@@ -152,7 +152,7 @@ auth:
 
 People sign in to the hub with your identity provider as usual, and their MCP clients use that sign-in. There is nothing to register at the identity provider for MCP. It works when clusters use people's own tokens (`auth.oidc.clusterAccess: token`), including one audience per cluster. When a person's hub sign-in ends, their MCP clients stop working until they sign in to the hub again.
 
-**Requirements.** radar-hub 1.18.1 or later and `auth.oidc.useRefreshToken: true` (the default). Leave `auth.oidc.mcpOAuth.scopes`, `audience`, `requiredScope` and `tokenExchange` empty: they apply only when MCP clients sign in at the identity provider. The chart refuses to render when any of these is wrong.
+**Requirements.** radar-hub 1.18.1 or later and `auth.oidc.useRefreshToken: true` (the default). Not with `auth.oidc.googleGroups`. Leave `auth.oidc.mcpOAuth.scopes`, `audience`, `requiredScope` and `tokenExchange` empty: they apply only when MCP clients sign in at the identity provider. The chart refuses to render when any of these is wrong.
 
 Apps served from the same host share one browser origin with the hub: a page of any of them can act in the hub as the person who has it open. Serve the hub under a path only next to apps you trust.
 
@@ -235,6 +235,10 @@ against that list. The hub itself gets no Kubernetes permissions.
    is issued for its scheme and host only, without the path.
    Radar verifies the hub's TLS certificate, so a hub with a private or
    self-signed certificate needs `cloud.caBundle`.
+   With `auth.oidc.clusterAccess: idp` also set `cloud.defaultRbac.create: false`,
+   and with `token` set that and `auth.kubernetesCredentials: user-token`, as
+   described under
+   [Installing Radar on the clusters](#installing-radar-on-the-clusters).
 
 4. Check the controller is ready. It reports ready after its first write of
    the ConfigMap:
@@ -337,9 +341,30 @@ its own schedule (its `--sync-period`), so this may take several minutes after
 the release. Nothing asks you first and there is no pause between clusters;
 use an exact version when you want to choose the moment.
 
+**Cluster access.** Radar gets the access settings that match
+`auth.oidc.clusterAccess`, the same ones the hub's connect page gives a new
+cluster:
+
+| `auth.oidc.clusterAccess` | The chart sets | Who decides what a person can do |
+| --- | --- | --- |
+| `roles` (or empty) | nothing | Radar's bindings for the hub roles, and Radar acts as the person |
+| `idp` | `cloud.defaultRbac.create: false` | your bindings for the `radar:idp:<group>` groups |
+| `token` | `cloud.defaultRbac.create: false`, `auth.kubernetesCredentials: user-token` | your RBAC on the person's own Kubernetes username and groups |
+
+Under `token`, the chart refuses `clusterAPIJoin.radar.values` that set
+`auth.kubernetesCredentials` to anything but `user-token`, or
+`cloud.defaultRbac.create` to anything but `false`: the hub refuses a cluster
+whose Radar impersonates, and Radar refuses the hub-role bindings in this mode.
+Under `roles` and `idp` it refuses `auth.kubernetesCredentials: user-token`,
+because the hub sends people's tokens only in token mode. If people's calls
+must go through a proxy in front of the API server, add its address and CA as
+`auth.userTokenServer` in `clusterAPIJoin.radar.values`; the chart cannot know
+them.
+
 **Extra Radar values.** `clusterAPIJoin.radar.values` is merged over what the chart
 fills in (`cloud.enabled`, `cloud.hubURL`,
-`cloud.enrollment.serviceAccountToken.enabled`, `cloud.caBundle`, and
+`cloud.enrollment.serviceAccountToken.enabled`, `cloud.caBundle`, the
+cluster access settings above, and
 `disableSelfUpgrade: true` so Radar never upgrades itself). The hub
 names each cluster after its Cluster object, so the chart refuses
 `cloud.clusterName`, `cloud.clusterNamePrefix` and `cloud.clusterNameSuffix`
