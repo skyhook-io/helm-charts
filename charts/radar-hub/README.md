@@ -761,6 +761,108 @@ The chart stores them in a ConfigMap mounted into the hub and restarts the hub w
 
 Requires a Hub release that reads `RADAR_HUB_BRAND_LOGO_FILE`; an older hub ignores these values.
 
+## Limiting who can connect
+
+`networkPolicy.enabled=true` creates NetworkPolicies that limit who can connect
+to the web pods, the hub pods and the bundled Postgres:
+
+| Pods | Who can connect |
+|---|---|
+| web | the entries in `networkPolicy.web.from` |
+| hub | the web pods, the AI agent's Jobs (with `hub.agent.enabled`), and the entries in `networkPolicy.hub.from` |
+| bundled Postgres | the hub pods (including the migrations), the AI agent's Jobs, and the entries in `networkPolicy.postgres.from` |
+
+Everyone reaches the hub through the web pods: browsers, Radar agents in other
+clusters, and MCP clients. List what sits in front of the web Service, for
+example an ingress controller, and any Radar in this cluster that connects at
+the in-cluster address (`localCluster`, `web.tls.inCluster`, or a localhost
+`hub.publicURL`):
+
+```yaml
+networkPolicy:
+  enabled: true
+  web:
+    from:
+      # The ingress controller's pods.
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: ingress-nginx
+      # Radar in this cluster, connecting at the in-cluster address.
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: radar
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: radar
+```
+
+Entries are standard NetworkPolicy `from` entries (`podSelector`,
+`namespaceSelector`, `ipBlock`). The chart refuses misspelled or unknown
+fields, because Kubernetes would drop them and leave a selector that matches
+everything. An empty `web.from` lets nothing connect to the web pods, which
+suits only a hub opened with `kubectl port-forward`. The chart refuses an empty
+`web.from` together with `ingress.enabled`, `httpRoute.enabled`, a
+`LoadBalancer` or `NodePort` web Service, or `localCluster`, because the hub
+would be unreachable.
+
+Also check:
+
+- **Gateway API.** List the Gateway's proxy pods in `web.from`.
+- **A load balancer that sends traffic straight to the pods**, with no proxy
+  pods in the cluster: for example GKE Ingress or Gateway with container-native
+  load balancing, or an AWS Application Load Balancer in IP target mode. Its
+  traffic and health checks come from addresses outside the cluster. List them
+  in `web.from` as `ipBlock` entries. On Google Cloud that is `35.191.0.0/16`
+  and `130.211.0.0/22` for global external load balancers, and `35.191.0.0/16`
+  plus your proxy-only subnet for regional and internal ones. For an AWS ALB,
+  list the subnets the ALB runs in. Check your provider's docs for the current
+  ranges.
+- **A LoadBalancer or NodePort web Service** (`service.web.type`). List the
+  addresses clients connect from as `ipBlock` entries. Depending on your load
+  balancer and network plugin, the address the pod sees can be the client's,
+  the load balancer's, or a node's.
+- **Traffic from a node's address**, such as an ingress controller on the host
+  network, or a Service that rewrites the client's address to the node's. A
+  `podSelector` doesn't match it. Whether an `ipBlock` with the nodes'
+  addresses does depends on your network plugin: Cilium matches node addresses
+  only with `policy-cidr-match-mode: nodes` (off by default), GKE Dataplane V2
+  never does, and overlay networks can show a tunnel address instead of the
+  node's. If yours can't match it, run the ingress controller in ordinary pods
+  and select them with `podSelector`.
+- **Prometheus scraping the hub's `/metrics`.** List it in `hub.from`. The web
+  pods don't forward `/metrics`.
+- **Anything that connects to the hub Service directly**, not through the web
+  pods: an Ingress or route you point at the hub Service, or a hub Service you
+  expose yourself (`service.hub.type` other than `ClusterIP`). List its source
+  in `hub.from`: the ingress controller or Gateway pods, or the clients'
+  addresses.
+- **Something else that needs the bundled Postgres**, such as a backup job.
+  List it in `postgres.from`.
+- **Istio ambient mode.** If the hub's namespace is in the ambient mesh, set
+  `networkPolicy.istioAmbient=true`. Without it, health checks fail and the web
+  pods can't reach the hub. It opens the mesh's tunnel port (15008) and its
+  health-check address. Set it also when only the AI agent's sandbox namespace
+  is in the mesh, even with `networkPolicy.enabled=false`.
+
+What the policies don't cover:
+
+- They need a network plugin that enforces NetworkPolicy, such as Calico or
+  Cilium. Without one, Kubernetes accepts them and nothing is blocked.
+- They limit incoming connections only. The hub's own calls out (your identity
+  provider, the license server, an external Postgres) are not limited.
+- An external Postgres isn't covered. Limit it where it runs.
+- `kubectl port-forward` isn't limited.
+- Pods are matched by label. Anyone who can create pods in the hub's namespace
+  or the sandbox namespace can give a pod the same access as the chart's own.
+- Policies add up. Another policy that selects these pods can let more
+  clients in.
+
+A pod's own node can always connect to it, so health checks keep working,
+except under Istio ambient as above.
+
 ## Values
 
 See [`values.yaml`](values.yaml) for the full set, and

@@ -55,6 +55,18 @@ Exposure:
   none (Service only). Front the web Service with your own LB/mesh, or enable
   ingress.* or httpRoute.* (pick one). Host derives from hub.publicURL.
 {{- end }}
+{{- $np := .Values.networkPolicy | default dict }}
+{{- if dig "enabled" false $np }}
+
+Network policy: on. Only what networkPolicy.web.from lists can connect to the
+  web pods.
+{{- if not (dig "web" "from" list $np) }} It lists nothing, so the hub opens only through kubectl
+  port-forward.
+{{- end }}
+{{- if include "radar-hub.inClusterTLS" . }} A Radar in this cluster connects to the web pods too, so
+  list its pods there.
+{{- end }}
+{{- end }}
 
 Postgres source:
 {{- if .Values.postgres.bundled.enabled }}

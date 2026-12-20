@@ -1226,6 +1226,47 @@ httpRoute:
   rules: []
 
 # ---------------------------------------------------------------------------
+# Network policy: limit who can connect to the hub's pods
+# ---------------------------------------------------------------------------
+# Off by default. When on, the chart creates NetworkPolicies for the web pods,
+# the hub pods and the bundled Postgres. The paths between the chart's own
+# pods are allowed for you: web to hub, the AI agent's Jobs to the hub and
+# Postgres, and the hub to Postgres. Everything else is refused unless you
+# list it below. Only incoming connections are limited. Needs a network plugin
+# that enforces NetworkPolicy, such as Calico or Cilium. See the README.
+networkPolicy:
+  enabled: false
+  # Set to true when the hub's namespace, or the AI agent's sandbox namespace,
+  # is in Istio ambient mode. Without it health checks fail and the web pods
+  # can't reach the hub. Applies even with enabled: false, for the sandbox.
+  istioAmbient: false
+  web:
+    # Who may connect to the web pods, as NetworkPolicy "from" entries
+    # (podSelector, namespaceSelector, ipBlock). List your ingress controller
+    # or Gateway, and the pods of any Radar in this cluster that connects at
+    # the in-cluster address. Empty means nothing can connect, which suits
+    # only a hub opened with kubectl port-forward: the chart refuses it
+    # together with ingress, httpRoute, a LoadBalancer or NodePort web
+    # Service, or localCluster.
+    # Example, an ingress controller in the ingress-nginx namespace:
+    #   - namespaceSelector:
+    #       matchLabels:
+    #         kubernetes.io/metadata.name: ingress-nginx
+    #     podSelector:
+    #       matchLabels:
+    #         app.kubernetes.io/name: ingress-nginx
+    from: []
+  hub:
+    # Who else may connect to the hub pods, besides the web pods and the AI
+    # agent's Jobs. For example, a Prometheus that scrapes /metrics, or an
+    # Ingress or route you point at the hub Service yourself.
+    from: []
+  postgres:
+    # Who else may connect to the bundled Postgres, besides the hub and the
+    # AI agent's Jobs. For example, a backup job. Bundled Postgres only.
+    from: []
+
+# ---------------------------------------------------------------------------
 # Service
 # ---------------------------------------------------------------------------
 service:

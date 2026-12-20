@@ -135,6 +135,29 @@ spec:
     - to: []
       ports:
         - { protocol: TCP, port: {{ .Values.hub.agent.sandbox.networkPolicy.postgresPort }} }
+    {{- /* Istio ambient carries the two paths above on port 15008 when the
+           sandbox namespace is in the mesh too. */}}
+    {{- if dig "istioAmbient" false (.Values.networkPolicy | default dict) }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "radar-hub.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: hub
+        {{- if .Values.postgres.bundled.enabled }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "radar-hub.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: postgres
+        {{- end }}
+      ports:
+        - { protocol: TCP, port: 15008 }
+    {{- end }}
     {{- with .Values.hub.agent.sandbox.networkPolicy.extraEgress }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
