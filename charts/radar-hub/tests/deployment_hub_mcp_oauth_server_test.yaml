@@ -263,6 +263,35 @@ tests:
       - failedTemplate:
           errorMessage: "auth.oidc.mcpOAuth.server=hub needs auth.oidc.useRefreshToken=true: MCP clients stay signed in only while the Hub can renew each person's sign-in."
 
+  - it: refuses hub with Google groups
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.18.1"
+      auth.oidc.issuer: https://accounts.google.com
+      auth.oidc.groupsClaim: groups
+      auth.oidc.googleGroups: true
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - failedTemplate:
+          errorMessage: "auth.oidc.mcpOAuth.server=hub can't be used with auth.oidc.googleGroups: with Google groups on, the Hub can't renew a person's sign-in for MCP clients, so they could never sign in. Turn one of them off."
+
+  - it: idp still works with Google groups
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.18.1"
+      auth.oidc.issuer: https://accounts.google.com
+      auth.oidc.groupsClaim: groups
+      auth.oidc.googleGroups: true
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: idp
+    asserts:
+      - notFailedTemplate: {}
+
   - it: idp still works without refresh tokens
     template: templates/secret.yaml
     values:
