@@ -63,6 +63,15 @@ Component-specific names.
 {{- end }}
 
 {{/*
+Secret holding the generated OIDC client secret (auth.oidc.clientSecretGenerate),
+key client-secret. Its own Secret, apart from the chart's main one, so an
+identity provider can be pointed at it.
+*/}}
+{{- define "radar-hub.oidcClientSecretName" -}}
+{{- printf "%s-oidc-client" (include "radar-hub.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
 Image tags default to the chart appVersion when not pinned.
 */}}
 {{- define "radar-hub.hubImage" -}}

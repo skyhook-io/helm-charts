@@ -712,6 +712,17 @@ ConfigMap. Clusters that already joined stay connected until their Radar
 restarts; after that the hub refuses them. To disconnect one now, remove it on
 the Clusters page.
 
+## Secrets the chart generates
+
+You can install the chart without typing any secret. Two secrets can be generated for you:
+
+- **Cookie password.** Leave `hub.cookiePassword` and `hub.cookiePasswordExistingSecret` empty. The chart generates a 48-character password into the Secret `<fullname>-config`, key `cookie-password`.
+- **OIDC client secret.** Set `auth.oidc.clientSecretGenerate=true` and leave `auth.oidc.clientSecret` and `auth.oidc.clientSecretExistingSecret` empty. The chart generates a 48-character secret into the Secret `<fullname>-oidc-client`, key `client-secret`. Register this client with your identity provider using that Secret and key. Needs `auth.oidc.issuer`. The chart refuses to render if you also set `clientSecret` or `clientSecretExistingSecret`.
+
+Both are generated once and reused on every `helm upgrade`. A new cookie password signs everyone out, and a new client secret stops SSO sign-in until the identity provider has it too. To replace one on purpose, delete its Secret key and run `helm upgrade`.
+
+Argo CD and `helm template` render the chart without reading the cluster, so the chart can't see the value it generated before and makes a new one on every sync. There, set the values yourself or keep them in a Secret you manage.
+
 ## Self-signed certificate
 
 With `web.tls.selfSigned=true`, or whenever the web pod keeps its https listener for a Radar agent in the same cluster (`web.tls.inCluster`, a localhost `hub.publicURL`, or `localCluster`), the chart creates a Secret named `<fullname>-web-tls` (`radar-hub-web-tls` for a release named `radar-hub`; `<fullname>` is the release name if it contains `radar-hub`, else `<release>-radar-hub`, or `fullnameOverride` if set) holding a self-signed certificate for the host in `hub.publicURL`. The chart makes it once and reuses that Secret on every upgrade, so the certificate stays the same and clusters that trust it keep working. The chart marks the Secret `helm.sh/resource-policy: keep`, so `helm uninstall` leaves it in place. To replace it, delete the Secret and restart the web pods, then run `helm upgrade`:

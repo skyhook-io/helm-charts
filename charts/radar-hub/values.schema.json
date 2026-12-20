@@ -855,6 +855,10 @@
             "clientSecretExistingSecret": {
               "type": "string"
             },
+            "clientSecretGenerate": {
+              "type": "boolean",
+              "description": "Generate the OIDC client secret and keep it in the Secret <fullname>-oidc-client, key client-secret."
+            },
             "callbackURL": {
               "type": "string"
             },
