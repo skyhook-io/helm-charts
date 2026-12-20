@@ -1,0 +1,493 @@
+# auth.oidc.mcpOAuth.server -> RADAR_HUB_MCP_OAUTH_SERVER. With server=hub the
+# hub signs MCP clients in itself, so none of the settings for IdP-issued MCP
+# tokens are rendered, and the chart refuses them.
+suite: hub deployment MCP OAuth server
+templates:
+  - templates/deployment-hub.yaml
+  - templates/secret.yaml
+  - templates/ingress.yaml
+  - templates/httproute.yaml
+tests:
+  # --- env
+  - it: renders no server setting by default
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.mcpOAuth.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MCP_OAUTH_ENABLED
+            value: "true"
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_OAUTH_SERVER
+          any: true
+
+  - it: idp renders the IdP settings and no server setting
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.clusterAccess: token
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: idp
+      auth.oidc.mcpOAuth.scopes: ["openid", "offline_access"]
+      auth.oidc.mcpOAuth.audience: radar-hub
+      auth.oidc.mcpOAuth.requiredScope: mcp
+      auth.oidc.mcpOAuth.tokenExchange.strategy: rfc8693
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MCP_OAUTH_ENABLED
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_OAUTH_SCOPES
+            value: openid offline_access
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_OAUTH_AUDIENCE
+            value: radar-hub
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_OAUTH_REQUIRED_SCOPE
+            value: mcp
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_TOKEN_EXCHANGE
+            value: rfc8693
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_OAUTH_SERVER
+          any: true
+
+  - it: hub renders the server setting next to MCP_OAUTH_ENABLED
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MCP_OAUTH_ENABLED
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_OAUTH_SERVER
+            value: hub
+
+  # The guards refuse the other IdP settings with server=hub. The exchange's
+  # audience and scopes without a strategy are not refused, and still must
+  # not reach the hub.
+  - it: hub renders none of the IdP settings
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+      auth.oidc.mcpOAuth.tokenExchange.audience: kube
+      auth.oidc.mcpOAuth.tokenExchange.scopes: ["kube"]
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_OAUTH_SCOPES
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_OAUTH_AUDIENCE
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_OAUTH_REQUIRED_SCOPE
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_TOKEN_EXCHANGE
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_TOKEN_EXCHANGE_AUDIENCE
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_TOKEN_EXCHANGE_SCOPES
+          any: true
+
+  - it: server alone, with MCP sign-in off, renders nothing
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_OAUTH_SERVER
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MCP_OAUTH_ENABLED
+          any: true
+
+  - it: rejects an unknown server
+    template: templates/deployment-hub.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.mcpOAuth.server: workos
+    asserts:
+      - failedTemplate: {}
+
+  # --- guards
+  - it: allows hub with the defaults
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: hub skips the IdP audience check for the relayed access token
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.clusterAccess: token
+      auth.oidc.clusterToken: access_token
+      auth.oidc.clusterTokenAudience: https://radar.test.example/mcp
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: refuses hub with a token exchange
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.clusterAccess: token
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+      auth.oidc.mcpOAuth.tokenExchange.strategy: entra-obo
+    asserts:
+      - failedTemplate:
+          errorMessage: "auth.oidc.mcpOAuth.tokenExchange only applies when MCP clients sign in at the identity provider, so it can't be used with auth.oidc.mcpOAuth.server=hub. Remove it, or set server to idp."
+
+  - it: refuses hub with an audience
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+      auth.oidc.mcpOAuth.audience: https://radar.test.example/mcp
+    asserts:
+      - failedTemplate:
+          errorMessage: "auth.oidc.mcpOAuth.audience only applies when MCP clients sign in at the identity provider, so it can't be used with auth.oidc.mcpOAuth.server=hub. Remove it, or set server to idp."
+
+  - it: refuses hub with scopes
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+      auth.oidc.mcpOAuth.scopes: ["openid"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "^auth.oidc.mcpOAuth.scopes only applies when MCP clients sign in at the identity provider"
+
+  - it: refuses hub with a required scope
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+      auth.oidc.mcpOAuth.requiredScope: mcp
+    asserts:
+      - failedTemplate:
+          errorPattern: "^auth.oidc.mcpOAuth.requiredScope only applies when MCP clients sign in at the identity provider"
+
+  - it: refuses hub without refresh tokens
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.useRefreshToken: false
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - failedTemplate:
+          errorMessage: "auth.oidc.mcpOAuth.server=hub needs auth.oidc.useRefreshToken=true: MCP clients stay signed in only while the Hub can renew each person's sign-in."
+
+  - it: idp still works without refresh tokens
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      auth.oidc.useRefreshToken: false
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: idp
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: refuses hub on an older hub image
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.18.1"
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - failedTemplate:
+          errorMessage: "auth.oidc.mcpOAuth.server=hub needs radar-hub 1.19.0 or later; image.hub.tag resolves to \"1.18.1\". An older Hub ignores it and sends MCP clients to the identity provider."
+
+  - it: refuses hub on a pre-release of the minimum set by hand
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0-rc.1"
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs radar-hub 1.19.0 or later"
+
+  - it: allows hub on a tag the chart can't read
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: latest
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: hub works with per-cluster audiences
+    template: templates/secret.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      auth.oidc.clusterAccess: token
+      auth.oidc.clusterAudiences:
+        cl_a:
+          audience: kube-a
+          scopes: ["audience:server:client_id:kube-a"]
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: hub works with the Cluster API token audience
+    template: templates/deployment-hub.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_MCP_OAUTH_SERVER
+            value: hub
+
+  # --- routes
+  - it: 'Ingress, no path: nothing extra'
+    template: templates/ingress.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      ingress.enabled: true
+      ingress.hosts: [{host: radar.test.example}]
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths
+          value:
+            - path: /
+              pathType: Prefix
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+
+  - it: 'Ingress, path: adds the sign-in server metadata paths'
+    template: templates/ingress.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      hub.publicURL: https://radar.test.example/hub
+      ingress.enabled: true
+      ingress.hosts: [{host: radar.test.example}]
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths
+          value:
+            - path: /hub
+              pathType: Prefix
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+            - path: /.well-known/oauth-protected-resource/hub
+              pathType: Exact
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+            - path: /.well-known/oauth-protected-resource/hub/mcp
+              pathType: Exact
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+            - path: /.well-known/oauth-authorization-server/hub/api/oauth
+              pathType: Exact
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+            - path: /.well-known/openid-configuration/hub/api/oauth
+              pathType: Exact
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+
+  - it: 'Ingress, path, idp: only the protected-resource paths'
+    template: templates/ingress.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      hub.publicURL: https://radar.test.example/hub
+      ingress.enabled: true
+      ingress.hosts: [{host: radar.test.example}]
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: idp
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths
+          value:
+            - path: /hub
+              pathType: Prefix
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+            - path: /.well-known/oauth-protected-resource/hub
+              pathType: Exact
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+            - path: /.well-known/oauth-protected-resource/hub/mcp
+              pathType: Exact
+              backend:
+                service:
+                  name: RELEASE-NAME-radar-hub-web
+                  port:
+                    number: 80
+
+  - it: 'HTTPRoute, no path: nothing extra'
+    template: templates/httproute.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: gw}]
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - equal:
+          path: spec.rules[0].matches
+          value:
+            - path:
+                type: PathPrefix
+                value: /
+
+  - it: 'HTTPRoute, path: adds the sign-in server metadata paths'
+    template: templates/httproute.yaml
+    values:
+      - values/oidc-base.yaml
+    set:
+      image.hub.tag: "1.19.0"
+      hub.publicURL: https://radar.test.example/hub
+      httpRoute.enabled: true
+      httpRoute.parentRefs: [{name: gw}]
+      auth.oidc.mcpOAuth.enabled: true
+      auth.oidc.mcpOAuth.server: hub
+    asserts:
+      - equal:
+          path: spec.rules[0].matches
+          value:
+            - path:
+                type: PathPrefix
+                value: /hub
+            - path:
+                type: Exact
+                value: /.well-known/oauth-protected-resource/hub
+            - path:
+                type: Exact
+                value: /.well-known/oauth-protected-resource/hub/mcp
+            - path:
+                type: Exact
+                value: /.well-known/oauth-authorization-server/hub/api/oauth
+            - path:
+                type: Exact
+                value: /.well-known/openid-configuration/hub/api/oauth
