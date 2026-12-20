@@ -8,7 +8,7 @@
 #
 # Required values for a working install:
 #   --set hub.publicURL=https://radar.acme.example
-#   --set hub.cookiePassword=<32+ byte secret>
+#   # hub.cookiePassword: generated when unset, see below.
 #   # Postgres: bundled eval DB is ON by default (nothing to set). For
 #   # production: --set postgres.bundled.enabled=false --set postgres.external.existingSecret=<secret>
 #   --set auth.breakGlass.email=admin@acme.example
@@ -156,7 +156,13 @@ hub:
   # browsers); 0.0.0.0 and [::] need https.
   publicURL: ""
 
-  # Cookie sealing key — 32+ bytes. Generate with `openssl rand -base64 48`.
+  # Cookie sealing key, 32+ bytes. Leave both empty and the chart generates
+  # one (48 characters) into its own Secret, <fullname>-config, key
+  # cookie-password, and reuses it on every upgrade. A new cookie password
+  # signs everyone out.
+  # Argo CD and `helm template` render without reading the cluster, so they
+  # would generate a new one on every sync: there, set it yourself
+  # (`openssl rand -base64 48`) or use cookiePasswordExistingSecret.
   cookiePassword: ""
   cookiePasswordExistingSecret: ""   # Secret with key `cookie-password`.
 
@@ -813,6 +819,13 @@ auth:
     clientID: ""
     clientSecret: ""
     clientSecretExistingSecret: ""   # Secret with key `client-secret`.
+    # true = the chart generates the client secret (48 characters) and reuses
+    # it on every upgrade. Register this client with your identity provider
+    # using the Secret <fullname>-oidc-client, key client-secret. Leave
+    # clientSecret and clientSecretExistingSecret empty. Needs issuer. Argo CD
+    # and `helm template` would generate a new one on every sync: set the
+    # secret yourself there.
+    clientSecretGenerate: false
     callbackURL: ""      # <hub.publicURL>/api/auth/oidc/callback, path included
     # CA certificates to trust for an OIDC issuer whose certificate is signed by
     # a private CA. The system roots stay trusted. Set ONE of:

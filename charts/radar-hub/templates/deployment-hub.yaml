@@ -283,8 +283,13 @@ spec:
             - name: RADAR_HUB_OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
+                  {{- if .Values.auth.oidc.clientSecretGenerate }}
+                  name: {{ include "radar-hub.oidcClientSecretName" . | quote }}
+                  key: client-secret
+                  {{- else }}
                   name: {{ default (include "radar-hub.secretName" .) .Values.auth.oidc.clientSecretExistingSecret | quote }}
                   key: {{ ternary "client-secret" "oidc-client-secret" (ne .Values.auth.oidc.clientSecretExistingSecret "") | quote }}
+                  {{- end }}
             - name: RADAR_HUB_OIDC_CALLBACK_URL
               {{- /* Auto-derive from publicURL when not set. Customers
                      who terminate TLS at a separate ingress with a

@@ -1024,6 +1024,32 @@ has   "istioAmbient: HBONE port 15008"          '^        - port: 15008$' "${NP[
 has   "istioAmbient: probe address"             'cidr: 169.254.7.127/32' "${NP[@]}" --set networkPolicy.istioAmbient=true
 check "ipBlock and matchExpressions"            render "${NP[@]}" --set-json 'networkPolicy.web.from=[{"ipBlock":{"cidr":"10.0.0.0/8","except":["10.1.0.0/16"]}},{"podSelector":{"matchExpressions":[{"key":"app","operator":"In","values":["x"]}]}}]'
 
+echo "secrets the chart generates"
+OIDC=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=radar-hub)
+check "no cookie password set"                  render --set hub.cookiePassword=
+has   "generated cookie password, 48 chars"     '^  cookie-password: "[A-Za-z0-9]{48}"$' --set hub.cookiePassword=
+check "clientSecretGenerate"                    render "${OIDC[@]}" --set auth.oidc.clientSecretGenerate=true
+has   "generated OIDC client Secret"            '^  client-secret: "[A-Za-z0-9]{48}"$' "${OIDC[@]}" --set auth.oidc.clientSecretGenerate=true
+check "clientSecretGenerate + clientSecret"     refuse "${OIDC[@]}" --set auth.oidc.clientSecretGenerate=true --set auth.oidc.clientSecret=s
+check "clientSecretGenerate + existingSecret"   refuse "${OIDC[@]}" --set auth.oidc.clientSecretGenerate=true --set auth.oidc.clientSecretExistingSecret=s
+check "clientSecretGenerate without issuer"     refuse --set auth.oidc.clientSecretGenerate=true
+check "issuer with no client secret source"     refuse "${OIDC[@]}"
+# The hub's checksum/secret renders secret.yaml again. A value generated on
+# each render would leave it stale, and the next upgrade would restart the hub.
+sum_matches() { # sum_matches <description> <extra args...>
+  local desc="$1"; shift
+  local out
+  if out=$(helm template t . "${BASE[@]}" "$@" 2>&1 | python3 tests/check-secret-checksum.py 2>&1); then
+    printf '  ok    %-46s %s\n' "$desc" "matches"
+  else
+    printf '  FAIL  %-46s %s\n' "$desc" "$out"; fails=$((fails+1))
+  fi
+}
+sum_matches "checksum, cookie password set"
+sum_matches "checksum, generated cookie password"       --set hub.cookiePassword=
+sum_matches "checksum, generated OIDC client secret"    "${OIDC[@]}" --set auth.oidc.clientSecretGenerate=true
+sum_matches "checksum, both generated"                  --set hub.cookiePassword= "${OIDC[@]}" --set auth.oidc.clientSecretGenerate=true
+
 echo
 if [ $fails -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; fi
 exit $fails
