@@ -606,3 +606,183 @@ tests:
     asserts:
       - hasDocuments:
           count: 2
+
+  # ---- cluster access ----------------------------------------------------
+  # Radar gets the access settings the hub's connect wizard gives a new
+  # cluster in each auth.oidc.clusterAccess mode.
+  - it: keeps Radar's defaults under roles, so the hub-role bindings render and Radar impersonates
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/required-base.yaml
+      - values/oidc-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      auth.oidc.clusterAccess: roles
+    asserts:
+      - equal:
+          path: spec.valuesTemplate
+          value: |
+            cloud:
+              enabled: true
+              enrollment:
+                serviceAccountToken:
+                  enabled: true
+              hubURL: https://radar.test.example
+            disableSelfUpgrade: true
+
+  - it: turns the hub-role bindings off under idp, and Radar keeps impersonating
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/required-base.yaml
+      - values/oidc-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      auth.oidc.clusterAccess: idp
+      auth.oidc.groupsClaim: groups
+    asserts:
+      - equal:
+          path: spec.valuesTemplate
+          value: |
+            cloud:
+              defaultRbac:
+                create: false
+              enabled: true
+              enrollment:
+                serviceAccountToken:
+                  enabled: true
+              hubURL: https://radar.test.example
+            disableSelfUpgrade: true
+
+  - it: has Radar use each person's own token under token, with the hub-role bindings off
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+    asserts:
+      - equal:
+          path: spec.valuesTemplate
+          value: |
+            auth:
+              kubernetesCredentials: user-token
+            cloud:
+              defaultRbac:
+                create: false
+              enabled: true
+              enrollment:
+                serviceAccountToken:
+                  enabled: true
+              hubURL: https://radar.test.example
+            disableSelfUpgrade: true
+
+  - it: passes a proxy in front of the API server under token as given
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.values.auth.userTokenServer.url: https://oidc-proxy.example
+    asserts:
+      - matchRegex:
+          path: spec.valuesTemplate
+          pattern: '(?m)^auth:\n  kubernetesCredentials: user-token\n  userTokenServer:\n    url: https://oidc-proxy.example$'
+
+  - it: accepts the token values set again by hand
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.values.auth.kubernetesCredentials: user-token
+      clusterAPIJoin.radar.values.cloud.defaultRbac.create: false
+    asserts:
+      - hasDocuments:
+          count: 2
+
+  - it: refuses Radar impersonating under token, which the hub refuses
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.values.auth.kubernetesCredentials: impersonate
+    asserts:
+      - failedTemplate:
+          errorPattern: "sets auth.kubernetesCredentials=impersonate, but with auth.oidc.clusterAccess=token .* Remove auth.kubernetesCredentials from clusterAPIJoin.radar.values; the chart sets it to user-token"
+
+  - it: refuses the hub-role bindings under token, which Radar refuses
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.values.cloud.defaultRbac.create: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "sets cloud.defaultRbac.create=true, but with auth.oidc.clusterAccess=token .* Remove cloud.defaultRbac.create from clusterAPIJoin.radar.values; the chart sets it to false"
+
+  - it: refuses Radar on people's own tokens under roles, where the hub sends none
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.radar.values.auth.kubernetesCredentials: user-token
+    asserts:
+      - failedTemplate:
+          errorPattern: "sets auth.kubernetesCredentials=user-token, but the hub sends people's own tokens to clusters only with auth.oidc.clusterAccess=token, and it is roles"
+
+  - it: refuses Radar on people's own tokens under idp, where the hub sends none
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/oidc-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      auth.oidc.clusterAccess: idp
+      auth.oidc.groupsClaim: groups
+      clusterAPIJoin.radar.values.auth.kubernetesCredentials: user-token
+    asserts:
+      - failedTemplate:
+          errorPattern: "and it is idp\\. Remove auth.kubernetesCredentials"
+
+  - it: keeps the hub-role bindings under idp when the values ask for them
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/required-base.yaml
+      - values/oidc-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      auth.oidc.clusterAccess: idp
+      auth.oidc.groupsClaim: groups
+      clusterAPIJoin.radar.values.cloud.defaultRbac.create: true
+    asserts:
+      - matchRegex:
+          path: spec.valuesTemplate
+          pattern: '(?m)^  defaultRbac:\n    create: true$'
+
+  - it: leaves the hub-role bindings off under roles when the values turn them off
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      clusterAPIJoin.radar.values.cloud.defaultRbac.create: false
+    asserts:
+      - matchRegex:
+          path: spec.valuesTemplate
+          pattern: '(?m)^  defaultRbac:\n    create: false$'
+      - notMatchRegex:
+          path: spec.valuesTemplate
+          pattern: kubernetesCredentials

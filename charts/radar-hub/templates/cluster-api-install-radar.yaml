@@ -32,7 +32,23 @@ toYaml as plain text. The other fields are not templated.
 {{- end }}
 {{- /* The hub's settings own Radar's version on these clusters, so Radar
        never upgrades itself. */}}
-{{- $values := mergeOverwrite (dict "cloud" $cloud "disableSelfUpgrade" true) (deepCopy ($ir.values | default dict)) }}
+{{- $defaults := dict "cloud" $cloud "disableSelfUpgrade" true }}
+{{- /* Cluster access, as the hub's connect wizard sets it for a new
+       cluster. roles keeps Radar's defaults: bindings for the hub roles,
+       and Radar impersonates people. idp turns those bindings off: your
+       bindings for the radar:idp:<group> groups decide. token also turns
+       them off and has Radar call the API server with each person's own
+       token. A proxy in front of the API server (auth.userTokenServer) is
+       per site, so it is left to clusterAPIJoin.radar.values.
+       radar-hub.installRadarValidate refuses values that conflict. */}}
+{{- $access := include "radar-hub.clusterAccess" . }}
+{{- if has $access (list "idp" "token") }}
+{{- $_ := set $cloud "defaultRbac" (dict "create" false) }}
+{{- end }}
+{{- if eq $access "token" }}
+{{- $_ := set $defaults "auth" (dict "kubernetesCredentials" "user-token") }}
+{{- end }}
+{{- $values := mergeOverwrite $defaults (deepCopy ($ir.values | default dict)) }}
 {{- range $ns := $caj.namespaces }}
 ---
 apiVersion: addons.cluster.x-k8s.io/v1alpha1

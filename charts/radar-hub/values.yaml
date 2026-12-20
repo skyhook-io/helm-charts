@@ -782,7 +782,12 @@ clusterAPIJoin:
     caBundle: ""
     # Extra values for the Radar chart, merged over what this chart fills in
     # (cloud.enabled, cloud.hubURL, cloud.enrollment.serviceAccountToken.enabled,
-    # cloud.caBundle, disableSelfUpgrade: true). The hub names each cluster after its Cluster object, so
+    # cloud.caBundle, disableSelfUpgrade: true). It also sets what
+    # auth.oidc.clusterAccess needs: under idp cloud.defaultRbac.create=false,
+    # under token that and auth.kubernetesCredentials=user-token. Values that
+    # contradict token mode are refused, and so is user-token in the other
+    # modes. A proxy in front of the API server (auth.userTokenServer) goes
+    # here. The hub names each cluster after its Cluster object, so
     # cloud.clusterName and its prefix and suffix are refused. The provider
     # fills in Go templates per cluster, e.g. "{{ .Cluster.metadata.name }}".
     # Write them in a values file, quoted when the value starts with {{.
