@@ -1,6 +1,7 @@
 # auth.oidc.mcpOAuth.server -> RADAR_HUB_MCP_OAUTH_SERVER. With server=hub the
-# hub signs MCP clients in itself, so none of the settings for IdP-issued MCP
-# tokens are rendered, and the chart refuses them.
+# hub signs MCP clients in itself, so it gets that setting alone: no
+# MCP_OAUTH_ENABLED and none of the settings for IdP-issued MCP tokens, and the
+# chart refuses those settings.
 suite: hub deployment MCP OAuth server
 templates:
   - templates/deployment-hub.yaml
@@ -71,7 +72,9 @@ tests:
             name: RADAR_HUB_MCP_OAUTH_SERVER
           any: true
 
-  - it: hub renders the server setting next to MCP_OAUTH_ENABLED
+  # The hub refuses to start with MCP_OAUTH_ENABLED next to
+  # RADAR_HUB_MCP_OAUTH_SERVER=hub.
+  - it: hub renders the server setting instead of MCP_OAUTH_ENABLED
     template: templates/deployment-hub.yaml
     values:
       - values/oidc-base.yaml
@@ -80,11 +83,11 @@ tests:
       auth.oidc.mcpOAuth.enabled: true
       auth.oidc.mcpOAuth.server: hub
     asserts:
-      - contains:
+      - notContains:
           path: spec.template.spec.containers[0].env
           content:
             name: MCP_OAUTH_ENABLED
-            value: "true"
+          any: true
       - contains:
           path: spec.template.spec.containers[0].env
           content:
@@ -105,6 +108,11 @@ tests:
       auth.oidc.mcpOAuth.tokenExchange.audience: kube
       auth.oidc.mcpOAuth.tokenExchange.scopes: ["kube"]
     asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MCP_OAUTH_ENABLED
+          any: true
       - notContains:
           path: spec.template.spec.containers[0].env
           content:

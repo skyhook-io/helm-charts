@@ -882,8 +882,7 @@ IDPALL=("${OIDCP[@]}" --set auth.oidc.mcpOAuth.enabled=true --set auth.oidc.mcpO
 if [ "$(render "${IDPALL[@]}" --show-only templates/deployment-hub.yaml)" = "$(render "${IDPALL[@]}" --set auth.oidc.mcpOAuth.server=idp --show-only templates/deployment-hub.yaml)" ]; then printf '  ok    %-46s %s\n' "idp renders the same as the default" same
 else printf '  FAIL  %-46s %s\n' "idp renders the same as the default" different; fails=$((fails+1)); fi
 envis "hub: the hub is told"                     RADAR_HUB_MCP_OAUTH_SERVER hub "${MOS[@]}"
-envis "hub: MCP sign-in stays on"                MCP_OAUTH_ENABLED true "${MOS[@]}"
-lacks "hub: no IdP MCP settings"                 'RADAR_HUB_MCP_OAUTH_(SCOPES|AUDIENCE|REQUIRED_SCOPE)|RADAR_HUB_MCP_TOKEN_EXCHANGE' "${MOS[@]}" --set auth.oidc.mcpOAuth.tokenExchange.audience=kube
+lacks "hub: no IdP MCP settings"                 'MCP_OAUTH_ENABLED|RADAR_HUB_MCP_OAUTH_(SCOPES|AUDIENCE|REQUIRED_SCOPE)|RADAR_HUB_MCP_TOKEN_EXCHANGE' "${MOS[@]}" --set auth.oidc.mcpOAuth.tokenExchange.audience=kube
 lacks "default: the hub is not told"             'RADAR_HUB_MCP_OAUTH_SERVER' "${OIDCP[@]}" --set auth.oidc.mcpOAuth.enabled=true
 refuses "hub + token exchange"                   'auth.oidc.mcpOAuth.tokenExchange only applies when MCP clients sign in at the identity provider' "${MOS[@]}" --set auth.oidc.clusterAccess=token --set auth.oidc.mcpOAuth.tokenExchange.strategy=rfc8693
 refuses "hub + audience"                         'auth.oidc.mcpOAuth.audience only applies' "${MOS[@]}" --set auth.oidc.mcpOAuth.audience=c
