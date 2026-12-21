@@ -23,7 +23,7 @@ Cluster API join: enabled, watching {{ if .Values.clusterAPIJoin.allNamespaces }
   Radar is installed on the clusters there by the Cluster API Add-on Provider
   for Helm. Turning clusterAPIJoin.radar off or uninstalling this release removes
   Radar from them. Progress per cluster:
-    kubectl get helmreleaseproxy -n {{ first .Values.clusterAPIJoin.namespaces }}
+    kubectl get helmreleaseproxy {{ if .Values.clusterAPIJoin.allNamespaces }}-A{{ else }}-n {{ first .Values.clusterAPIJoin.namespaces }}{{ end }}
 {{- end }}
 {{- end }}
 
