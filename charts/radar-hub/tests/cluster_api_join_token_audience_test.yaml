@@ -115,6 +115,13 @@ tests:
             - apiGroups: ["cluster.x-k8s.io"]
               resources: ["clusters"]
               verbs: ["get", "list", "watch"]
+            - apiGroups: ["addons.cluster.x-k8s.io"]
+              resources: ["helmchartproxies"]
+              verbs: ["list", "delete"]
+            - apiGroups: ["rbac.authorization.k8s.io"]
+              resources: ["clusterroles"]
+              resourceNames: ["rel-radar-hub-capi-keysync"]
+              verbs: ["get"]
 
   - it: renders the same nine objects with every source set
     template: templates/cluster-api-join.yaml
@@ -593,6 +600,13 @@ tests:
             - apiGroups: ["fleet.example.com"]
               resources: ["fleetclusters"]
               verbs: ["get", "list", "watch"]
+            - apiGroups: ["addons.cluster.x-k8s.io"]
+              resources: ["helmchartproxies"]
+              verbs: ["list", "delete"]
+            - apiGroups: ["rbac.authorization.k8s.io"]
+              resources: ["clusterroles"]
+              resourceNames: ["rel-radar-hub-capi-keysync"]
+              verbs: ["get"]
 
   - it: grants a core resource under the core group
     template: templates/cluster-api-join.yaml

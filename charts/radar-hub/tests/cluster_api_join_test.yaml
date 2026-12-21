@@ -547,6 +547,10 @@ tests:
               resources: ["configmaps"]
               resourceNames: ["rel-radar-hub-cluster-api-join"]
               verbs: ["get", "list", "watch", "update", "patch", "delete"]
+            - apiGroups: [""]
+              resources: ["configmaps"]
+              resourceNames: ["rel-radar-hub-install-radar"]
+              verbs: ["get"]
             - apiGroups: ["apps"]
               resources: ["deployments"]
               resourceNames: ["rel-radar-hub-capi-keysync"]
@@ -578,6 +582,13 @@ tests:
             - apiGroups: ["cluster.x-k8s.io"]
               resources: ["clusters"]
               verbs: ["get", "list", "watch"]
+            - apiGroups: ["addons.cluster.x-k8s.io"]
+              resources: ["helmchartproxies"]
+              verbs: ["list", "delete"]
+            - apiGroups: ["rbac.authorization.k8s.io"]
+              resources: ["clusterroles"]
+              resourceNames: ["rel-radar-hub-capi-keysync"]
+              verbs: ["get"]
 
   - it: binds the ClusterRole to the controller's ServiceAccount only
     template: templates/cluster-api-join.yaml
