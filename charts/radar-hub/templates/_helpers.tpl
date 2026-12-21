@@ -530,8 +530,12 @@ The ServiceAccounts clusterAPIJoin.radar installs Radar as, each as
 */}}
 {{- define "radar-hub.installRadarServiceAccounts" -}}
 {{- $caj := .Values.clusterAPIJoin | default dict -}}
+{{- $ir := $caj.radar | default dict -}}
 {{- $name := include "radar-hub.installRadarServiceAccountName" . -}}
 {{- $accounts := list -}}
+{{- if and $caj.allNamespaces (not $ir.namespaceFromCluster) -}}
+{{- $accounts = append $accounts (printf "%s/%s" ($ir.namespace | default "radar" | toString) $name) -}}
+{{- end -}}
 {{- range $ns := $caj.namespaces | default list -}}
 {{- $sa := printf "%s/%s" (include "radar-hub.installRadarNamespace" (dict "root" $ "namespace" $ns)) $name -}}
 {{- if not (has $sa $accounts) -}}
@@ -539,6 +543,18 @@ The ServiceAccounts clusterAPIJoin.radar installs Radar as, each as
 {{- end -}}
 {{- end -}}
 {{- toJson $accounts -}}
+{{- end }}
+
+{{/*
+The ServiceAccount name the hub accepts in each Cluster's own namespace: set
+when Radar is installed into the namespace of each Cluster and the
+namespaces are not listed (clusterAPIJoin.allNamespaces).
+*/}}
+{{- define "radar-hub.installRadarServiceAccountInClusterNamespace" -}}
+{{- $caj := .Values.clusterAPIJoin | default dict -}}
+{{- if and (include "radar-hub.installRadarEnabled" .) $caj.allNamespaces ($caj.radar | default dict).namespaceFromCluster -}}
+{{- include "radar-hub.installRadarServiceAccountName" . -}}
+{{- end -}}
 {{- end }}
 
 {{/*
@@ -582,8 +598,14 @@ Called from radar-hub.clusterAPIJoinValidate.
 {{- if not $caj.enabled -}}
 {{- fail (printf "%s.enabled needs clusterAPIJoin.enabled=true: Radar is installed on the clusters in clusterAPIJoin.namespaces and joins the hub through Cluster API join" $prefix) -}}
 {{- end -}}
-{{- if $caj.allNamespaces -}}
-{{- fail (printf "%s can't be used with clusterAPIJoin.allNamespaces=true: the add-on object that installs Radar selects clusters in its own namespace only, so the chart needs one per namespace - list the namespaces in clusterAPIJoin.namespaces and set allNamespaces=false" $prefix) -}}
+{{- $chartRef := $ir.chart | default dict -}}
+{{- if and $caj.allNamespaces (or $chartRef.credentialsSecret $chartRef.caSecret) -}}
+{{- fail (printf "%s.chart.credentialsSecret and %s.chart.caSecret can't be used with clusterAPIJoin.allNamespaces=true: the add-on provider reads those Secrets from each namespace it installs from. List the namespaces in clusterAPIJoin.namespaces and create the Secrets there, or use a registry that needs neither" $prefix $prefix) -}}
+{{- end -}}
+{{- /* With a namespace list the derived <namespace>/<name> entries go
+       through the clusterAPIJoin.serviceAccounts checks; this case has none. */ -}}
+{{- if eq (include "radar-hub.installRadarServiceAccountInClusterNamespace" .) "default" -}}
+{{- fail (printf "%s.values runs Radar as the \"default\" ServiceAccount, which the hub refuses because every pod without its own ServiceAccount runs as it. Leave serviceAccount.create on, or set serviceAccount.name to a dedicated ServiceAccount" $prefix) -}}
 {{- end -}}
 {{- $url := urlParse (.Values.hub.publicURL | toString) -}}
 {{- if or (ne $url.scheme "https") (include "radar-hub.publicURLIsLoopback" .) -}}

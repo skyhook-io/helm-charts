@@ -1,6 +1,7 @@
 suite: Cluster API join installs Radar
 templates:
   - templates/cluster-api-install-radar.yaml
+  - templates/cluster-api-join.yaml
   - templates/deployment-hub.yaml
   - templates/secret.yaml
 release:
@@ -74,7 +75,7 @@ tests:
             clusterSelector: {}
             repoURL: oci://ghcr.io/skyhook-io/charts
             chartName: radar
-            version: 1.24.2
+            version: 1.25.0
             namespace: radar
             releaseName: radar
             valuesTemplate: |
@@ -465,15 +466,213 @@ tests:
       - failedTemplate:
           errorPattern: "clusterAPIJoin.radar.enabled needs clusterAPIJoin.enabled=true"
 
-  - it: refuses clusterAPIJoin.radar with allNamespaces
+  - it: with allNamespaces renders the installer template for the controller and no proxies
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.releaseName: radar-agent
+      clusterAPIJoin.radar.namespaceFromCluster: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: rel-radar-hub-install-radar
+      - equal:
+          path: metadata.namespace
+          value: hub-ns
+      - equal:
+          path: data.install
+          value: "true"
+      - equal:
+          path: data.name
+          value: rel-radar-hub-install-radar-auto
+      - equal:
+          path: data.namespaceFromCluster
+          value: "true"
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: '"chartName":"radar".*"releaseName":"radar-agent".*"version":"1.24.2"'
+      - notMatchRegex:
+          path: data["spec.json"]
+          pattern: '"namespace":'
+      - matchRegex:
+          path: data["labels.json"]
+          pattern: '"app.kubernetes.io/managed-by":"radar-hub-capi-keysync"'
+
+  - it: with allNamespaces and a fixed Radar namespace the template carries it
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    asserts:
+      - equal:
+          path: data.namespaceFromCluster
+          value: "false"
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: '"namespace":"radar"'
+
+  - it: with allNamespaces and Radar's install off tells the controller to remove its proxies
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: data
+          value:
+            install: "false"
+
+  - it: renders nothing for Radar's install with a namespace list and the install off
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.namespaces: [fleet]
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: with allNamespaces points the controller at the template and its owner
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_INSTALL_RADAR_CONFIGMAP
+            value: rel-radar-hub-install-radar
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_INSTALL_RADAR_OWNER
+            value: rel-radar-hub-capi-keysync
+
+  - it: with allNamespaces and Radar in each Cluster's namespace the hub accepts that ServiceAccount there
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.releaseName: radar-agent
+      clusterAPIJoin.radar.namespaceFromCluster: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNT_IN_CLUSTER_NAMESPACE
+            value: radar-agent
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: ""
+
+  - it: with allNamespaces and a fixed Radar namespace the hub lists that ServiceAccount
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: radar/radar
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNT_IN_CLUSTER_NAMESPACE
+
+  - it: with allNamespaces and Radar's install on the controller may create and update installers
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    documentSelector:
+      path: kind
+      value: ClusterRole
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups: ["addons.cluster.x-k8s.io"]
+            resources: ["helmchartproxies"]
+            verbs: ["list", "create", "update", "delete"]
+
+  - it: refuses Radar as the default ServiceAccount
     template: templates/secret.yaml
     values:
       - values/required-base.yaml
     set:
       clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.namespaceFromCluster: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+      clusterAPIJoin.radar.values.serviceAccount.create: false
+    asserts:
+      - failedTemplate:
+          errorPattern: 'runs Radar as the "default" ServiceAccount'
+
+  - it: refuses registry Secrets with allNamespaces
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
       clusterAPIJoin.allNamespaces: true
       clusterAPIJoin.radar.enabled: true
       clusterAPIJoin.radar.chart.version: 1.24.2
+      clusterAPIJoin.radar.chart.credentialsSecret: regcred
     asserts:
       - failedTemplate:
           errorPattern: "can't be used with clusterAPIJoin.allNamespaces=true"
@@ -501,7 +700,7 @@ tests:
       - failedTemplate:
           errorPattern: "needs hub.publicURL to be an https address"
 
-  - it: installs Radar 1.24.2 when no version is set
+  - it: installs Radar 1.25.0 when no version is set
     template: templates/cluster-api-install-radar.yaml
     documentIndex: 0
     values:
@@ -512,7 +711,7 @@ tests:
     asserts:
       - equal:
           path: spec.version
-          value: 1.24.2
+          value: 1.25.0
 
   - it: refuses an empty Radar chart version
     template: templates/secret.yaml
@@ -798,3 +997,26 @@ tests:
       - notMatchRegex:
           path: spec.valuesTemplate
           pattern: kubernetesCredentials
+  - it: keeps the -auto suffix when the release name fills the 63-character limit
+    template: templates/cluster-api-install-radar.yaml
+    release:
+      name: rel
+      namespace: hub-ns
+    values:
+      - values/required-base.yaml
+    set:
+      fullnameOverride: a-very-long-radar-hub-release-name-that-fills-the-limit-xx
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.releaseName: radar-agent
+      clusterAPIJoin.radar.namespaceFromCluster: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    asserts:
+      - matchRegex:
+          path: data.name
+          pattern: ^.{1,58}-auto$
+      - notEqual:
+          path: data.name
+          value: a-very-long-radar-hub-release-name-that-fills-the-limit-xx-inst

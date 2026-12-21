@@ -261,7 +261,11 @@ You need:
 
 - The add-on provider on the management cluster (`clusterctl init --addon helm`;
   some platforms ship it). The chart refuses to install without it.
-- `clusterAPIJoin.namespaces`. It does not work with `allNamespaces`.
+- `clusterAPIJoin.namespaces`, or `allNamespaces: true` to cover every
+  namespace that holds a Cluster, including ones created later. With
+  `allNamespaces`, `chart.credentialsSecret` and `chart.caSecret` are refused:
+  the add-on provider reads those Secrets from each namespace, so list the
+  namespaces instead when your registry needs them.
 - An `https` `hub.publicURL` that the workload clusters can reach.
 
 ```yaml
@@ -317,7 +321,7 @@ the namespace named like the Cluster object's namespace on the management
 cluster, for platforms that keep a cluster's add-ons there.
 
 **Versions.** `chart.version` is the Radar chart version on every selected
-cluster. It defaults to 1.24.2. Radar 1.24.2 or later joins this way. To
+cluster. It defaults to 1.25.0. Radar 1.25.0 or later joins this way. To
 upgrade Radar, change it and upgrade the hub release: the provider
 upgrades every selected cluster at once, with nobody approving each one.
 
@@ -331,9 +335,9 @@ A range instead of an exact version makes the provider follow new releases:
 
 | `chart.version` | Installs |
 | --- | --- |
-| `1.24.2` | Exactly this version, until you change it. |
-| `1.24.x` or `~1.24.2` | The newest 1.24 patch release. |
-| `1.x` or `^1.24.2` | The newest 1.x release. |
+| `1.25.0` | Exactly this version, until you change it. |
+| `1.25.x` or `~1.25.0` | The newest 1.25 patch release. |
+| `1.x` or `^1.25.0` | The newest 1.x release. |
 
 With a range, the provider upgrades every selected cluster on its own once a
 matching release is out, all in the same round. It looks for new releases on
@@ -596,7 +600,12 @@ Role and RoleBinding that let the controller `get`, `list` and `watch` Secrets
 and Cluster API `clusters`, and the resource named in
 `tokenAudience.fromObject` when one is set, and with `clusterAPIJoin.radar`
 one `HelmChartProxy`. With `allNamespaces` that is one ClusterRole and
-ClusterRoleBinding instead. With `tokenAudience.trustedPeer` set: one more
+ClusterRoleBinding instead, and the `HelmChartProxy` objects are created by
+the controller, not the chart: the ClusterRole also lets it create, update
+and delete `HelmChartProxy` objects in every namespace, and the chart adds a
+ConfigMap `<fullname>-install-radar` that the controller builds them from.
+The controller only changes or deletes the ones it created, and uninstalling
+the chart deletes them. With `tokenAudience.trustedPeer` set: one more
 Role and RoleBinding, in that namespace, for `get`, `list`, `watch` and
 `patch` on that resource.
 

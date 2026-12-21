@@ -735,14 +735,17 @@ clusterAPIJoin:
     apiServerCIDRs: []
   # Install Radar on the workload clusters, so nobody installs it cluster by
   # cluster. Needs the Cluster API Add-on Provider for Helm on this cluster
-  # (clusterctl init --addon helm). The chart creates one HelmChartProxy in
-  # each namespace of clusterAPIJoin.namespaces; the provider installs the
-  # Radar chart on the clusters there, and Radar joins this hub with its
-  # ServiceAccount token. Not with allNamespaces.
+  # (clusterctl init --addon helm). There is one HelmChartProxy in each
+  # namespace that holds clusters: the chart creates them for
+  # clusterAPIJoin.namespaces, and with allNamespaces the key-sync controller
+  # creates one in every namespace that holds a Cluster, including namespaces
+  # created later. The provider installs the Radar chart on the clusters
+  # there, and Radar joins this hub with its ServiceAccount token.
   #
   # Turning this off, uninstalling the hub, removing a namespace from the
-  # list, or a cluster no longer matching the selector removes Radar from
-  # those clusters. The README has the details.
+  # list (or its last Cluster, with allNamespaces), or a cluster no longer
+  # matching the selector removes Radar from those clusters. The README has
+  # the details.
   radar:
     enabled: false
     # Which clusters get Radar, as a Kubernetes label selector on the Cluster
@@ -755,13 +758,13 @@ clusterAPIJoin:
       # refuses plain http.
       repoURL: oci://ghcr.io/skyhook-io/charts
       name: radar
-      # The Radar chart version to install. Radar 1.24.2 or later joins this
+      # The Radar chart version to install. Radar 1.25.0 or later joins this
       # way. Changing it upgrades every selected cluster at once.
-      # A range also works: 1.24.x follows new patch releases and 1.x new
+      # A range also works: 1.25.x follows new patch releases and 1.x new
       # minor releases. The provider then upgrades every selected cluster on
       # its own once a matching release is out, with nobody approving it.
       # Prefer an exact version unless you want that.
-      version: "1.24.2"
+      version: "1.25.0"
       # For a private registry: name of a Secret that must exist in every
       # watched namespace, holding registry credentials in the file format of
       # `helm registry login` (docker config.json). OCI repositories only.

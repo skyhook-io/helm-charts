@@ -498,6 +498,10 @@ spec:
               value: {{ $caj.trustByDefault | default false | quote }}
             - name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
               value: {{ join "," (include "radar-hub.clusterAPIJoinServiceAccounts" . | fromJsonArray) | quote }}
+            {{- with include "radar-hub.installRadarServiceAccountInClusterNamespace" . }}
+            - name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNT_IN_CLUSTER_NAMESPACE
+              value: {{ . | quote }}
+            {{- end }}
             {{- with $caj.issuers }}
             - name: HUB_CLUSTER_API_JOIN_ISSUERS
               value: {{ join "," . | quote }}

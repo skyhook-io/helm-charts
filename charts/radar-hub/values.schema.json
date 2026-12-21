@@ -751,7 +751,7 @@
                 },
                 "version": {
                   "type": "string",
-                  "description": "Radar chart version, e.g. 1.24.2, or a range such as 1.24.x or 1.x. Default 1.24.2."
+                  "description": "Radar chart version, e.g. 1.25.0, or a range such as 1.25.x or 1.x. Default 1.25.0."
                 },
                 "credentialsSecret": {
                   "type": "string",
