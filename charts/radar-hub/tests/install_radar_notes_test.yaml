@@ -1,0 +1,25 @@
+# The install notes give the command that shows Radar's install per cluster.
+# With every namespace watched there is no namespace list to take one from.
+suite: install notes for Radar's install on Cluster API clusters
+templates:
+  - templates/NOTES.txt
+tests:
+  - it: looks in every namespace with allNamespaces
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+    asserts:
+      - matchRegexRaw:
+          pattern: 'kubectl get helmreleaseproxy -A\n'
+
+  - it: looks in the first listed namespace with a namespace list
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    asserts:
+      - matchRegexRaw:
+          pattern: 'kubectl get helmreleaseproxy -n capi-a\n'
