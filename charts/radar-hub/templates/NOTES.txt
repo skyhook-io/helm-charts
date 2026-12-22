@@ -210,13 +210,18 @@ DOCS
 LICENSE STATUS
 --------------
 The license is optional at install. Without one the hub starts but the web UI
-shows a license-required screen — set license.key (or license.existingSecret)
-and redeploy to activate.
+shows a license-required screen. To activate, do one of these:
+  - Sign in, enter your email, then the code Radar Cloud sends you. The hub gets
+    its license and renews it on its own. This needs hub 1.18.1 or newer and
+    outbound HTTPS to Radar Cloud, so it isn't available when air-gapped.
+  - If you already have a license, set license.key (or license.existingSecret)
+    and upgrade.
 
 The hub logs license verification at boot. Look for:
   "license verified" — happy path
-  "license is expired (warn-only ...)" — past exp; banner shown but writes still work
-  "no license configured — hub is blocked ..." — set license.key + redeploy
+  "license is expired (warn-only ...)" — past exp; the hub keeps working through the
+     license's grace period, if it has one
+  "no license configured — hub is blocked ..." — activate as described above
   "license is invalid ..." — bad signature or claims; check the key you pasted
 
 REPLACING A LICENSE
@@ -233,12 +238,17 @@ Nothing else is interrupted either way.
 
 WHICH LICENSE WINS
 ------------------
-A hub that is NOT air-gapped and holds a cloud-issued, org-linked license
-renews it daily and remembers the
-result. So there can be two: the one in your values file and the one this hub
-fetched. The later expiry wins; on the same expiry, the fetched one wins if the
-terms differ, because that is what a mid-period change looks like — buying more
-self-hosted clusters keeps the same period end.
+A hub that is NOT air-gapped can hold two licenses: the one in your values file
+and the one it got from Radar Cloud.
+
+If the hub was activated with an emailed code, a license in your values file
+wins while it is valid. Once that one expires, the hub normally uses the one it
+renews itself.
+
+If your values file holds a license that the hub renews from Radar Cloud, the
+later expiry wins. On the same expiry, the fetched one wins if it is the same
+license with different terms, because that is what a mid-period change looks
+like.
 
 This is the one place your values file is not the last word. It is deliberate:
 without it, every restart would hand back capacity you had already paid for.
@@ -247,13 +257,18 @@ Pasting a genuinely newer key still wins, because a newer license expires later.
 AIR-GAPPED INSTALLS
 -------------------
 Set hub.airGapped=true for a deployment that must not talk to anything outside
-your network. It stops the two calls the hub makes on its own initiative: the
-hourly check to api.github.com for the latest Radar version, and the daily
-license renewal. Pin hub.latestRadarVersion if you still want a version shown;
-unpinned, the hub reports none rather than guessing.
+your network. It stops the calls the hub makes on its own initiative, including
+the hourly check to api.github.com for the latest Radar version and license
+activation and renewal with Radar Cloud. Pin hub.latestRadarVersion if you still
+want a version shown; unpinned, the hub reports none rather than guessing.
 
-An air-gapped license is issued by hand, carries no org id, and is replaced the
-way described above. Changing how many clusters it covers is a conversation
-with us — there is no self-serve path, by design.
+It needs an air-gapped license from Radar. With a license that renews online the
+hub refuses to start and logs why. With no license, hub 1.18.1 or newer starts
+and shows its Hub ID once you sign in, which you may need to get the license.
+Older hubs refuse to start until the license is in place.
+
+An air-gapped license doesn't renew itself. Before it expires, or to change what
+it covers, get a new one and replace it the way described above:
+  https://radarhq.io/docs/cloud/self-hosted/licensing
 
 ================================================================================
