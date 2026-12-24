@@ -540,7 +540,9 @@ check "a pre-release version"                   render "${CAJNS[@]}" --set clust
 check "a patch range as the version"            render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.x
 check "a minor range as the version"            render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set-string 'clusterAPIJoin.radar.chart.version=^1.24.2'
 check "without clusterAPIJoin.enabled"          refuse --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.2
-check "with allNamespaces"                      refuse "${CAJALL[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.2
+check "with allNamespaces"                      render "${CAJALL[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.2
+check "allNamespaces with a registry Secret"     refuse "${CAJALL[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.2 --set clusterAPIJoin.radar.chart.credentialsSecret=regcred
+check "allNamespaces with a registry CA Secret"  refuse "${CAJALL[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.2 --set clusterAPIJoin.radar.chart.caSecret=regca
 check "the default chart version"               render "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true
 check "an empty chart version"                  refuse "${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set-string clusterAPIJoin.radar.chart.version=
 check "a plain http chart repository"           refuse "${IR[@]}" --set clusterAPIJoin.radar.chart.repoURL=http://charts.internal

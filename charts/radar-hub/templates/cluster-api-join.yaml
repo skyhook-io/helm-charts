@@ -55,6 +55,13 @@ rules:
     resources: ["configmaps"]
     resourceNames: [{{ $configMap | quote }}]
     verbs: ["get", "list", "watch", "update", "patch", "delete"]
+  {{- if $caj.allNamespaces }}
+  {{- /* The template for Radar's installers, read only. */}}
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ include "radar-hub.installRadarName" . | quote }}]
+    verbs: ["get"]
+  {{- end }}
   - apiGroups: ["apps"]
     resources: ["deployments"]
     resourceNames: [{{ $name | quote }}]
@@ -79,7 +86,12 @@ subjects:
 {{- if $caj.allNamespaces }}
 ---
 {{- /* Read access to Secrets and Clusters in every namespace, and to the
-       resource the token audience is read from when one is set. */}}
+       resource the token audience is read from when one is set. Radar's
+       installers (HelmChartProxy) in every namespace: the controller
+       creates one per namespace that holds a Cluster and removes the ones
+       it made. Kubernetes can't limit create or list to a name. Each
+       installer is owned by this ClusterRole, read by name, so uninstalling
+       the chart deletes them. */}}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -100,6 +112,19 @@ rules:
     resources: [{{ $audienceObject.resource | quote }}]
     verbs: ["get", "list", "watch"]
   {{- end }}
+  {{- /* With Radar's install off, only what removing the controller's own
+         installers takes. */}}
+  - apiGroups: ["addons.cluster.x-k8s.io"]
+    resources: ["helmchartproxies"]
+    {{- if include "radar-hub.installRadarEnabled" . }}
+    verbs: ["list", "create", "update", "delete"]
+    {{- else }}
+    verbs: ["list", "delete"]
+    {{- end }}
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    resourceNames: [{{ $name | quote }}]
+    verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -233,6 +258,15 @@ spec:
               value: {{ $name | quote }}
             - name: CAPI_KEYSYNC_HEALTH_ADDR
               value: {{ printf ":%d" $healthPort | quote }}
+            {{- if $caj.allNamespaces }}
+            {{- /* Keep Radar's installer in each namespace that holds a
+                   Cluster (cluster-api-install-radar.yaml renders the
+                   template; with Radar's install off it says so). */}}
+            - name: CAPI_KEYSYNC_INSTALL_RADAR_CONFIGMAP
+              value: {{ include "radar-hub.installRadarName" . | quote }}
+            - name: CAPI_KEYSYNC_INSTALL_RADAR_OWNER
+              value: {{ $name | quote }}
+            {{- end }}
             {{- /* Where to read each cluster's sign-in token audience. */}}
             {{- with $tokenAudience.clusterAnnotation }}
             - name: CAPI_KEYSYNC_AUDIENCE_CLUSTER_ANNOTATION

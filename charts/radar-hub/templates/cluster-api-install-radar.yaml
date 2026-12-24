@@ -7,7 +7,10 @@ for the Cluster API Add-on Provider for Helm, which installs the Radar chart
 on every selected cluster, upgrades it when these values change, and removes
 it when a cluster is no longer selected or the object is deleted. The provider
 selects clusters in the object's own namespace only, so there is one object
-per watched namespace.
+per watched namespace. With clusterAPIJoin.allNamespaces the chart can't know
+the namespaces: it renders the object's content into a ConfigMap, and the
+key-sync controller keeps one object in each namespace that holds a Cluster,
+including namespaces created later.
 
 The provider fills in Go templates in valuesTemplate for each cluster, e.g.
 {{ "{{ .Cluster.metadata.name }}" }}. Helm does not: values pass through
@@ -49,7 +52,55 @@ toYaml as plain text. The other fields are not templated.
 {{- $_ := set $defaults "auth" (dict "kubernetesCredentials" "user-token") }}
 {{- end }}
 {{- $values := mergeOverwrite $defaults (deepCopy ($ir.values | default dict)) }}
+{{- /* The proxy's spec, without spec.namespace when that follows each
+       Cluster's namespace. */}}
+{{- $spec := dict "clusterSelector" ($ir.clusterSelector | default dict) "repoURL" ($chart.repoURL | toString) "chartName" ($chart.name | toString) "version" ($chart.version | toString) "releaseName" ($ir.releaseName | default "radar" | toString) "valuesTemplate" (printf "%s\n" (toYaml $values)) }}
+{{- if not $ir.namespaceFromCluster }}
+{{- $_ := set $spec "namespace" ($ir.namespace | default "radar" | toString) }}
+{{- end }}
+{{- if $chart.credentialsSecret }}
+{{- $secret := dict "secret" (dict "name" ($chart.credentialsSecret | toString)) }}
+{{- with $chart.credentialsSecretKey }}
+{{- $_ := set $secret "key" (. | toString) }}
+{{- end }}
+{{- $_ := set $spec "credentials" $secret }}
+{{- end }}
+{{- with $chart.caSecret }}
+{{- $_ := set $spec "tlsConfig" (dict "caSecret" (dict "name" (. | toString))) }}
+{{- end }}
+{{- $labels := include "radar-hub.labels" $ | fromYaml }}
+{{- $_ := set $labels "app.kubernetes.io/component" "install-radar" }}
+{{- /* The controller, not Helm, manages the proxies built from this. */}}
+{{- $_ := set $labels "app.kubernetes.io/managed-by" "radar-hub-capi-keysync" }}
+{{- if $caj.allNamespaces }}
+{{- /* Every namespace: the chart can't know the namespaces, so the
+       key-sync controller keeps one proxy, built from this template, in
+       each namespace that holds a Cluster (radar-hub.installRadarTemplate
+       has the other half: install=false when Radar's install is off). */}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "radar-hub.installRadarName" $ }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "radar-hub.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: install-radar
+data:
+  install: "true"
+  {{- /* Not the chart's own proxy name, so moving between a namespace list
+         and allNamespaces never has Helm and the controller claim one
+         object. */}}
+  name: {{ printf "%s-auto" (include "radar-hub.installRadarName" $ | trunc 58 | trimSuffix "-") | quote }}
+  namespaceFromCluster: {{ ternary "true" "false" (eq (toString $ir.namespaceFromCluster) "true") | quote }}
+  labels.json: {{ toJson $labels | quote }}
+  spec.json: {{ toJson $spec | quote }}
+{{- else }}
 {{- range $ns := $caj.namespaces }}
+{{- $nsSpec := deepCopy $spec }}
+{{- if $ir.namespaceFromCluster }}
+{{- $_ := set $nsSpec "namespace" (include "radar-hub.installRadarNamespace" (dict "root" $ "namespace" $ns)) }}
+{{- end }}
 ---
 apiVersion: addons.cluster.x-k8s.io/v1alpha1
 kind: HelmChartProxy
@@ -60,32 +111,21 @@ metadata:
     {{- include "radar-hub.labels" $ | nindent 4 }}
     app.kubernetes.io/component: install-radar
 spec:
-  {{- /* An empty selector selects every Cluster in this namespace. */}}
-  {{- if $ir.clusterSelector }}
-  clusterSelector:
-    {{- toYaml $ir.clusterSelector | nindent 4 }}
-  {{- else }}
-  clusterSelector: {}
-  {{- end }}
-  repoURL: {{ $chart.repoURL | quote }}
-  chartName: {{ $chart.name | quote }}
-  version: {{ $chart.version | quote }}
-  namespace: {{ include "radar-hub.installRadarNamespace" (dict "root" $ "namespace" $ns) | quote }}
-  releaseName: {{ $ir.releaseName | default "radar" | quote }}
-  {{- if $chart.credentialsSecret }}
-  credentials:
-    secret:
-      name: {{ $chart.credentialsSecret | quote }}
-    {{- with $chart.credentialsSecretKey }}
-    key: {{ . | quote }}
-    {{- end }}
-  {{- end }}
-  {{- with $chart.caSecret }}
-  tlsConfig:
-    caSecret:
-      name: {{ . | quote }}
-  {{- end }}
-  valuesTemplate: |
-    {{- toYaml $values | nindent 4 }}
+  {{- toYaml $nsSpec | nindent 2 }}
 {{- end }}
+{{- end }}
+{{- else if and (include "radar-hub.clusterAPIJoinEnabled" .) .Values.clusterAPIJoin.allNamespaces }}
+{{- /* Radar's install is off: the key-sync controller removes the proxies
+       it made while it was on. */}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "radar-hub.installRadarName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: install-radar
+data:
+  install: "false"
 {{- end }}

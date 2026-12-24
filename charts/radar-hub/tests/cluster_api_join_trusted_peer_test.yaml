@@ -115,6 +115,13 @@ tests:
             - apiGroups: ["fleet.example.com"]
               resources: ["fleetclusters"]
               verbs: ["get", "list", "watch"]
+            - apiGroups: ["addons.cluster.x-k8s.io"]
+              resources: ["helmchartproxies"]
+              verbs: ["list", "delete"]
+            - apiGroups: ["rbac.authorization.k8s.io"]
+              resources: ["clusterroles"]
+              resourceNames: ["rel-radar-hub-capi-keysync"]
+              verbs: ["get"]
 
   - it: leaves the watched namespaces' Roles read-only
     template: templates/cluster-api-join.yaml
