@@ -582,6 +582,25 @@ enrollment:
   approval: auto
 
 # ---------------------------------------------------------------------------
+# Platform
+# ---------------------------------------------------------------------------
+# Which platform the hub runs on. "" (default) is any Kubernetes. "nkp" is
+# Nutanix Kubernetes Platform (NKP), with the hub on the NKP management
+# cluster, and turns on NKP handling where the hub needs it. Today that is
+# Cluster API join (clusterAPIJoin.enabled=true):
+#   - With auth.oidc.clusterAccess=token, each cluster's sign-in audience
+#     comes from NKP, the management cluster's included, and the controller
+#     adds auth.oidc.clientID to the trusted peers of NKP's Dex clients in
+#     namespace kommander. Uninstalling leaves those entries in place.
+#   - clusterAPIJoin.radar installs Radar in the Cluster's namespace (the
+#     workspace namespace on standard NKP), and in token mode points it at
+#     NKP's kube-oidc-proxy there.
+# Leave clusterAPIJoin.tokenAudience, clusterAPIJoin.radar.namespace,
+# radar.namespaceFromCluster and auth.userTokenServer.url in
+# clusterAPIJoin.radar.values empty with it. Needs radar-hub 1.18.2 or later.
+platform: ""
+
+# ---------------------------------------------------------------------------
 # Cluster API join (optional, OFF by default)
 # ---------------------------------------------------------------------------
 # For a hub that runs on a Cluster API management cluster. Radar in each
@@ -645,7 +664,8 @@ clusterAPIJoin:
   # cluster's client ID from the management cluster, so you don't list
   # clusters in auth.oidc.clusterAudiences and new clusters need no hub
   # restart. Needs clusterAccess=token and clusterToken=id_token. The default
-  # scopes fit Dex.
+  # scopes fit Dex. Leave it empty with platform nkp, which reads the
+  # audience from NKP.
   #
   # Set at least one place to read from. With several set, the controller
   # takes the first that has a value: clusterAnnotation, clusterLabel,
@@ -775,10 +795,12 @@ clusterAPIJoin:
       # watched namespace with the CA certificate under the key ca.crt.
       caSecret: ""
     # Namespace Radar is installed in on each workload cluster. Created when
-    # missing.
-    namespace: radar
+    # missing. Empty = radar. Leave it empty with platform nkp, which installs
+    # Radar in each Cluster's namespace.
+    namespace: ""
     # Install Radar in the namespace named like the Cluster object's
-    # namespace on this cluster, instead of `namespace` above.
+    # namespace on this cluster, instead of `namespace` above. Leave it off
+    # with platform nkp, which does this already.
     namespaceFromCluster: false
     # Helm release name of Radar on each workload cluster. Radar's
     # ServiceAccount is named after it.
@@ -796,10 +818,12 @@ clusterAPIJoin:
     # under token that and auth.kubernetesCredentials=user-token. Values that
     # contradict token mode are refused, and so is user-token in the other
     # modes. A proxy in front of the API server (auth.userTokenServer) goes
-    # here. The hub names each cluster after its Cluster object, so
-    # cloud.clusterName and its prefix and suffix are refused. The provider
-    # fills in Go templates per cluster, e.g. "{{ .Cluster.metadata.name }}".
-    # Write them in a values file, quoted when the value starts with {{.
+    # here; with platform nkp under token the chart sets NKP's kube-oidc-proxy
+    # and only a CA of your own goes here. The hub names each cluster after
+    # its Cluster object, so cloud.clusterName and its prefix and suffix are
+    # refused. The provider fills in Go templates per cluster, e.g.
+    # "{{ .Cluster.metadata.name }}". Write them in a values file, quoted when
+    # the value starts with {{.
     values: {}
 
 # ---------------------------------------------------------------------------

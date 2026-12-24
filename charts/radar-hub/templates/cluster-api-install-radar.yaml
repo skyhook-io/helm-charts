@@ -42,7 +42,8 @@ toYaml as plain text. The other fields are not templated.
        bindings for the radar:idp:<group> groups decide. token also turns
        them off and has Radar call the API server with each person's own
        token. A proxy in front of the API server (auth.userTokenServer) is
-       per site, so it is left to clusterAPIJoin.radar.values.
+       per site, so it is left to clusterAPIJoin.radar.values, except on
+       NKP (below).
        radar-hub.installRadarValidate refuses values that conflict. */}}
 {{- $access := include "radar-hub.clusterAccess" . }}
 {{- if has $access (list "idp" "token") }}
@@ -51,11 +52,36 @@ toYaml as plain text. The other fields are not templated.
 {{- if eq $access "token" }}
 {{- $_ := set $defaults "auth" (dict "kubernetesCredentials" "user-token") }}
 {{- end }}
+{{- $nkpURL := "" }}
+{{- if include "radar-hub.nkpTokenMode" . }}
+{{- /* NKP: each cluster's kube-oidc-proxy, in the cluster's workspace
+       namespace, turns the person's NKP sign-in into their Kubernetes
+       identity. Radar runs in that namespace, next to the proxy's CA. */}}
+{{- $nkpURL = "https://kube-oidc-proxy.{{ .Cluster.metadata.namespace }}.svc:443" }}
+{{- $uts := dict "url" $nkpURL "caBundleExistingSecret" "kube-oidc-proxy-server-tls" "caBundleExistingKey" "ca.crt" }}
+{{- /* Radar takes one CA source. When clusterAPIJoin.radar.values names its
+       own, the defaults' Secret settings go, so the merge below doesn't
+       leave two. */}}
+{{- $userUTS := (($ir.values | default dict).auth | default dict).userTokenServer | default dict }}
+{{- if or $userUTS.caBundle $userUTS.caBundleExistingConfigMap $userUTS.caBundleExistingSecret }}
+{{- $uts = omit $uts "caBundleExistingSecret" "caBundleExistingKey" "caBundleExistingSecretNamespace" }}
+{{- end }}
+{{- $_ := set $defaults.auth "userTokenServer" $uts }}
+{{- end }}
 {{- $values := mergeOverwrite $defaults (deepCopy ($ir.values | default dict)) }}
+{{- /* An empty url in clusterAPIJoin.radar.values would replace the proxy's
+       address and leave Radar with a CA but nowhere to send calls.
+       installRadarValidate refuses a non-empty one. */}}
+{{- if $nkpURL }}
+{{- $mergedUTS := (($values.auth | default dict).userTokenServer) }}
+{{- if and (kindIs "map" $mergedUTS) (not $mergedUTS.url) }}
+{{- $_ := set $mergedUTS "url" $nkpURL }}
+{{- end }}
+{{- end }}
 {{- /* The proxy's spec, without spec.namespace when that follows each
        Cluster's namespace. */}}
 {{- $spec := dict "clusterSelector" ($ir.clusterSelector | default dict) "repoURL" ($chart.repoURL | toString) "chartName" ($chart.name | toString) "version" ($chart.version | toString) "releaseName" ($ir.releaseName | default "radar" | toString) "valuesTemplate" (printf "%s\n" (toYaml $values)) }}
-{{- if not $ir.namespaceFromCluster }}
+{{- if not (include "radar-hub.installRadarNamespaceFromCluster" .) }}
 {{- $_ := set $spec "namespace" ($ir.namespace | default "radar" | toString) }}
 {{- end }}
 {{- if $chart.credentialsSecret }}
@@ -92,14 +118,14 @@ data:
          and allNamespaces never has Helm and the controller claim one
          object. */}}
   name: {{ printf "%s-auto" (include "radar-hub.installRadarName" $ | trunc 58 | trimSuffix "-") | quote }}
-  namespaceFromCluster: {{ ternary "true" "false" (eq (toString $ir.namespaceFromCluster) "true") | quote }}
+  namespaceFromCluster: {{ ternary "true" "false" (eq (include "radar-hub.installRadarNamespaceFromCluster" $) "true") | quote }}
   labels.json: {{ toJson $labels | quote }}
   spec.json: {{ toJson $spec | quote }}
 {{- else }}
 {{- range $ns := $caj.namespaces }}
 {{- $nsSpec := deepCopy $spec }}
-{{- if $ir.namespaceFromCluster }}
-{{- $_ := set $nsSpec "namespace" (include "radar-hub.installRadarNamespace" (dict "root" $ "namespace" $ns)) }}
+{{- if include "radar-hub.installRadarNamespaceFromCluster" $ }}
+{{- $_ := set $nsSpec "namespace" $ns }}
 {{- end }}
 ---
 apiVersion: addons.cluster.x-k8s.io/v1alpha1

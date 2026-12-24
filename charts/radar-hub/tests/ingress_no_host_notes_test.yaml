@@ -14,3 +14,19 @@ tests:
     asserts:
       - matchRegexRaw:
           pattern: 'Ingress \(nginx\) → any host'
+
+  - it: says platform nkp has no effect without Cluster API join
+    values:
+      - values/required-base.yaml
+    set:
+      platform: nkp
+    asserts:
+      - matchRegexRaw:
+          pattern: 'Platform:       nkp. It has no effect without clusterAPIJoin.enabled=true'
+
+  - it: says nothing about the platform when it is unset
+    values:
+      - values/required-base.yaml
+    asserts:
+      - notMatchRegexRaw:
+          pattern: 'Platform:'

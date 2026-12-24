@@ -465,6 +465,37 @@ radar/radar (the Radar chart's default install) when it is off.
 {{- end }}
 
 {{/*
+The platform the hub runs on (top-level platform): "" or "nkp".
+*/}}
+{{- define "radar-hub.platform" -}}
+{{- .Values.platform | default "" | toString -}}
+{{- end }}
+
+{{/*
+Whether NKP's per-person access is on: Cluster API join with platform nkp and
+auth.oidc.clusterAccess=token. The controller then reads each cluster's
+audience from NKP and adds the hub to each cluster's Dex client, and Radar
+sends people's calls to NKP's kube-oidc-proxy. Returns "true" or "".
+*/}}
+{{- define "radar-hub.nkpTokenMode" -}}
+{{- if and (include "radar-hub.clusterAPIJoinEnabled" .) (eq (include "radar-hub.platform" .) "nkp") (eq (include "radar-hub.clusterAccess" .) "token") -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
+Whether Radar goes into the namespace named like each Cluster object's own:
+clusterAPIJoin.radar.namespaceFromCluster, or platform nkp. Returns "true" or
+"".
+*/}}
+{{- define "radar-hub.installRadarNamespaceFromCluster" -}}
+{{- $ir := (.Values.clusterAPIJoin | default dict).radar | default dict -}}
+{{- if or (eq (include "radar-hub.platform" .) "nkp") (eq (toString $ir.namespaceFromCluster) "true") -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
 Whether the chart installs Radar on the workload clusters. Returns "true" or
 "". The validation below refuses it without clusterAPIJoin.enabled.
 */}}
@@ -517,7 +548,7 @@ objects of one watched namespace. Call with (dict "root" $ "namespace" <ns>).
 */}}
 {{- define "radar-hub.installRadarNamespace" -}}
 {{- $ir := (.root.Values.clusterAPIJoin | default dict).radar | default dict -}}
-{{- if $ir.namespaceFromCluster -}}
+{{- if include "radar-hub.installRadarNamespaceFromCluster" .root -}}
 {{- .namespace -}}
 {{- else -}}
 {{- $ir.namespace | default "radar" | toString -}}
@@ -533,26 +564,34 @@ The ServiceAccounts clusterAPIJoin.radar installs Radar as, each as
 {{- $ir := $caj.radar | default dict -}}
 {{- $name := include "radar-hub.installRadarServiceAccountName" . -}}
 {{- $accounts := list -}}
-{{- if and $caj.allNamespaces (not $ir.namespaceFromCluster) -}}
+{{- if and $caj.allNamespaces (not (include "radar-hub.installRadarNamespaceFromCluster" .)) -}}
 {{- $accounts = append $accounts (printf "%s/%s" ($ir.namespace | default "radar" | toString) $name) -}}
 {{- end -}}
+{{- /* On platform nkp, Radar in each Cluster's own namespace is accepted
+       per cluster (radar-hub.installRadarServiceAccountInClusterNamespace),
+       never listed: a listed account counts for every cluster, so a
+       tenant's ServiceAccount in one watched namespace could join as a
+       cluster from another. */ -}}
+{{- if ne (include "radar-hub.platform" .) "nkp" -}}
 {{- range $ns := $caj.namespaces | default list -}}
 {{- $sa := printf "%s/%s" (include "radar-hub.installRadarNamespace" (dict "root" $ "namespace" $ns)) $name -}}
 {{- if not (has $sa $accounts) -}}
 {{- $accounts = append $accounts $sa -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
 {{- toJson $accounts -}}
 {{- end }}
 
 {{/*
-The ServiceAccount name the hub accepts in each Cluster's own namespace: set
-when Radar is installed into the namespace of each Cluster and the
-namespaces are not listed (clusterAPIJoin.allNamespaces).
+The ServiceAccount name the hub accepts in each Cluster's own namespace, and
+only for that Cluster: set when Radar is installed into the namespace of each
+Cluster and the namespaces are not listed (allNamespaces), and on platform
+nkp with a namespace list too.
 */}}
 {{- define "radar-hub.installRadarServiceAccountInClusterNamespace" -}}
 {{- $caj := .Values.clusterAPIJoin | default dict -}}
-{{- if and (include "radar-hub.installRadarEnabled" .) $caj.allNamespaces ($caj.radar | default dict).namespaceFromCluster -}}
+{{- if and (include "radar-hub.installRadarEnabled" .) (include "radar-hub.installRadarNamespaceFromCluster" .) (or $caj.allNamespaces (eq (include "radar-hub.platform" .) "nkp")) -}}
 {{- include "radar-hub.installRadarServiceAccountName" . -}}
 {{- end -}}
 {{- end }}
@@ -602,8 +641,9 @@ Called from radar-hub.clusterAPIJoinValidate.
 {{- if and $caj.allNamespaces (or $chartRef.credentialsSecret $chartRef.caSecret) -}}
 {{- fail (printf "%s.chart.credentialsSecret and %s.chart.caSecret can't be used with clusterAPIJoin.allNamespaces=true: the add-on provider reads those Secrets from each namespace it installs from. List the namespaces in clusterAPIJoin.namespaces and create the Secrets there, or use a registry that needs neither" $prefix $prefix) -}}
 {{- end -}}
-{{- /* With a namespace list the derived <namespace>/<name> entries go
-       through the clusterAPIJoin.serviceAccounts checks; this case has none. */ -}}
+{{- /* The derived <namespace>/<name> entries of a fixed namespace go
+       through the clusterAPIJoin.serviceAccounts checks; the per-cluster
+       name has none. */ -}}
 {{- if eq (include "radar-hub.installRadarServiceAccountInClusterNamespace" .) "default" -}}
 {{- fail (printf "%s.values runs Radar as the \"default\" ServiceAccount, which the hub refuses because every pod without its own ServiceAccount runs as it. Leave serviceAccount.create on, or set serviceAccount.name to a dedicated ServiceAccount" $prefix) -}}
 {{- end -}}
@@ -618,8 +658,28 @@ Called from radar-hub.clusterAPIJoinValidate.
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9._/]*[a-z0-9])?$" ($chart.name | default "" | toString)) -}}
 {{- fail (printf "%s.chart.name is %q - give the Radar chart's name in that repository, e.g. radar" $prefix ($chart.name | default "" | toString)) -}}
 {{- end -}}
+{{- /* A fixed namespace would put <namespace>/<name> in the global list,
+       accepted for every cluster: a workspace user who can run pods in that
+       namespace on the management cluster could join as it. */ -}}
+{{- if eq (include "radar-hub.platform" .) "nkp" -}}
+{{- if $ir.namespace -}}
+{{- /* Chart 1.18.1 defaulted this to radar, and helm upgrade --reuse-values
+       keeps the old chart's defaults, so that value can arrive unasked. */ -}}
+{{- $reuseHint := ternary (printf ". If you never set it, it is the old chart default carried over by helm upgrade --reuse-values: set %s.namespace=\"\" or use --reset-then-reuse-values instead of --reuse-values (Helm 3.14 or later)" $prefix) "" (eq ($ir.namespace | toString) "radar") -}}
+{{- fail (printf "platform=nkp and %s.namespace are both set: on NKP Radar is installed in each Cluster's namespace, where that cluster's kube-oidc-proxy runs. Remove %s.namespace%s" $prefix $prefix $reuseHint) -}}
+{{- end -}}
+{{- if $ir.namespaceFromCluster -}}
+{{- fail (printf "platform=nkp and %s.namespaceFromCluster are both set: platform nkp already installs Radar in each Cluster's namespace. Remove %s.namespaceFromCluster" $prefix $prefix) -}}
+{{- end -}}
+{{- if include "radar-hub.nkpTokenMode" . -}}
+{{- $userURL := (((($ir.values | default dict).auth | default dict).userTokenServer | default dict).url | default "" | toString) -}}
+{{- if $userURL -}}
+{{- fail (printf "platform=nkp and %s.values.auth.userTokenServer.url are both set: with auth.oidc.clusterAccess=token platform nkp points Radar at each cluster's kube-oidc-proxy. Remove auth.userTokenServer.url from %s.values; a CA of your own there still works" $prefix $prefix) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- $namespace := $ir.namespace | default "radar" | toString -}}
-{{- if and (not $ir.namespaceFromCluster) (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" $namespace)) -}}
+{{- if and (not (include "radar-hub.installRadarNamespaceFromCluster" .)) (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" $namespace)) -}}
 {{- fail (printf "%s.namespace is %q, which is not a namespace name - use lower-case letters, digits and \"-\". The add-on provider does not fill in templates in this field; to install Radar in the namespace named like each Cluster object's namespace, set %s.namespaceFromCluster=true" $prefix $namespace $prefix) -}}
 {{- end -}}
 {{- $release := $ir.releaseName | default "radar" | toString -}}
@@ -686,12 +746,13 @@ to 443 and 6443 only when the key is absent.
 {{/*
 Whether Cluster API join publishes a sign-in token audience per cluster: the
 feature is on and clusterAPIJoin.tokenAudience names at least one place to
-read the audience from. Returns "true" or "".
+read the audience from, or platform nkp in token mode reads it from NKP.
+Returns "true" or "".
 */}}
 {{- define "radar-hub.clusterAPIJoinTokenAudienceEnabled" -}}
 {{- $caj := .Values.clusterAPIJoin | default dict -}}
 {{- $ta := $caj.tokenAudience | default dict -}}
-{{- if and $caj.enabled (or $ta.clusterAnnotation $ta.clusterLabel ($ta.fromObject | default dict).resource) -}}
+{{- if and $caj.enabled (or $ta.clusterAnnotation $ta.clusterLabel ($ta.fromObject | default dict).resource (include "radar-hub.nkpTokenMode" .)) -}}
 true
 {{- end -}}
 {{- end }}
@@ -711,6 +772,10 @@ chart's other guards.
 {{- end -}}
 {{- if and (hasKey $np "enabled") (not (kindIs "bool" $np.enabled)) -}}
 {{- fail (printf "clusterAPIJoin.networkPolicy.enabled must be true or false without quotes, got %q. With --set-string it becomes text; use --set clusterAPIJoin.networkPolicy.enabled=true or false." (toString $np.enabled)) -}}
+{{- end -}}
+{{- $platform := include "radar-hub.platform" . -}}
+{{- if and $platform (ne $platform "nkp") -}}
+{{- fail (printf "platform is %q - leave it empty, or set nkp when the hub runs on Nutanix Kubernetes Platform (NKP)" $platform) -}}
 {{- end -}}
 {{- if not $caj.enabled -}}
 {{- include "radar-hub.installRadarValidate" . -}}
@@ -770,6 +835,33 @@ chart's other guards.
 {{- $objVersion := toString ($obj.version | default "") -}}
 {{- $objResource := toString ($obj.resource | default "") -}}
 {{- $objFieldPath := toString ($obj.fieldPath | default "") -}}
+{{- $tp := $ta.trustedPeer | default dict -}}
+{{- $tpResource := toString ($tp.resource | default "") -}}
+{{- if eq $platform "nkp" -}}
+{{- /* An older hub's controller ignores the platform setting: Radar would
+       go into the radar namespace and, in token mode, no cluster would get
+       an audience. */ -}}
+{{- $nkpTag := default .Chart.AppVersion .Values.image.hub.tag | toString -}}
+{{- if not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+([-+].*)?$" $nkpTag) -}}
+{{- fail (printf "platform=nkp with clusterAPIJoin.enabled needs image.hub.tag to be a plain semver version of 1.18.2 or newer, for example 1.18.2. It resolves to %q, which this chart can't check. Tags such as a leading v, latest or a digest are refused because they can't be verified, not because they are necessarily old." $nkpTag) -}}
+{{- end -}}
+{{- if not (semverCompare (ternary ">=1.18.2-0" ">=1.18.2" (eq $nkpTag .Chart.AppVersion)) $nkpTag) -}}
+{{- fail (printf "platform=nkp with clusterAPIJoin.enabled needs radar-hub 1.18.2 or later; image.hub.tag resolves to %q. An older Hub ignores the platform setting." $nkpTag) -}}
+{{- end -}}
+{{- /* NKP decides each cluster's audience and trusted peer; hand-set
+       sources would fight it. */ -}}
+{{- range $key := list "clusterAnnotation" "clusterLabel" "prefix" "suffix" "scopes" -}}
+{{- if get $ta $key -}}
+{{- fail (printf "platform=nkp and clusterAPIJoin.tokenAudience.%s are both set: with platform nkp each cluster's audience comes from NKP. Remove tokenAudience.%s" $key $key) -}}
+{{- end -}}
+{{- end -}}
+{{- if or $objResource $objFieldPath -}}
+{{- fail "platform=nkp and clusterAPIJoin.tokenAudience.fromObject are both set: with platform nkp each cluster's audience comes from NKP. Remove tokenAudience.fromObject" -}}
+{{- end -}}
+{{- if $tpResource -}}
+{{- fail "platform=nkp and clusterAPIJoin.tokenAudience.trustedPeer are both set: with platform nkp the controller adds the hub to each cluster's Dex client itself. Remove tokenAudience.trustedPeer" -}}
+{{- end -}}
+{{- end -}}
 {{- range $key := list "group" "version" "fieldPath" -}}
 {{- if and (get $obj $key) (not $objResource) -}}
 {{- fail (printf "clusterAPIJoin.tokenAudience.fromObject.%s is set but fromObject.resource is not, so the controller does not know which object to read - set fromObject.resource to the plural resource name, e.g. fleetclusters, or remove fromObject.%s" $key $key) -}}
@@ -812,8 +904,6 @@ chart's other guards.
 {{- end -}}
 {{- /* Trusted peer: the group, resource and namespace go into a Role as
        they are, so only plain names pass. */ -}}
-{{- $tp := $ta.trustedPeer | default dict -}}
-{{- $tpResource := toString ($tp.resource | default "") -}}
 {{- range $key := list "group" "version" "namespace" "fieldPath" "value" -}}
 {{- if and (get $tp $key) (not $tpResource) -}}
 {{- fail (printf "clusterAPIJoin.tokenAudience.trustedPeer.%s is set but trustedPeer.resource is not, so the controller does not know which objects to change - set trustedPeer.resource to the plural resource name, e.g. oidcclients, or remove trustedPeer.%s" $key $key) -}}
@@ -858,16 +948,19 @@ chart's other guards.
        hub that has per-cluster ID tokens. Same conditions as that value's
        guards in secret.yaml. */ -}}
 {{- $oidc := .Values.auth.oidc -}}
+{{- $subject := ternary "platform=nkp with auth.oidc.clusterAccess=token" "clusterAPIJoin.tokenAudience" (eq $platform "nkp") -}}
 {{- if ne $oidc.clusterAccess "token" -}}
 {{- fail "clusterAPIJoin.tokenAudience needs auth.oidc.clusterAccess=token: it chooses the token each cluster gets, and only token mode sends one." -}}
 {{- end -}}
 {{- if ne (default "id_token" $oidc.clusterToken) "id_token" -}}
-{{- fail "clusterAPIJoin.tokenAudience needs auth.oidc.clusterToken=id_token: the Hub can only ask for a per-cluster ID token." -}}
+{{- fail (printf "%s needs auth.oidc.clusterToken=id_token: the Hub can only ask for a per-cluster ID token." $subject) -}}
 {{- end -}}
 {{- $mcp := $oidc.mcpOAuth | default dict -}}
 {{- if and $mcp.enabled ($mcp.tokenExchange | default dict).strategy -}}
-{{- fail "clusterAPIJoin.tokenAudience can't be used with auth.oidc.mcpOAuth.tokenExchange: the exchange gets one token for every cluster. Turn one of the two off." -}}
+{{- fail (printf "%s can't be used with auth.oidc.mcpOAuth.tokenExchange: the exchange gets one token for every cluster. Turn one of the two off." $subject) -}}
 {{- end -}}
+{{- /* platform nkp has its own, later minimum above. */ -}}
+{{- if ne $platform "nkp" -}}
 {{- $taTag := default .Chart.AppVersion .Values.image.hub.tag | toString -}}
 {{- if not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+([-+].*)?$" $taTag) -}}
 {{- fail (printf "clusterAPIJoin.tokenAudience needs image.hub.tag to be a plain semver version of 1.18.1 or newer, for example 1.18.1. It resolves to %q, which this chart can't check. Tags such as a leading v, latest or a digest are refused because they can't be verified, not because they are necessarily old." $taTag) -}}
@@ -875,6 +968,7 @@ chart's other guards.
 {{- $taMinimum := ternary ">=1.18.1-0" ">=1.18.1" (eq $taTag .Chart.AppVersion) -}}
 {{- if not (semverCompare $taMinimum $taTag) -}}
 {{- fail (printf "clusterAPIJoin.tokenAudience needs radar-hub 1.18.1 or later; image.hub.tag resolves to %q. An older Hub has no per-cluster ID tokens and sends every cluster the same token." $taTag) -}}
+{{- end -}}
 {{- end -}}
 {{- else -}}
 {{- range $key := list "prefix" "suffix" "scopes" -}}

@@ -23,6 +23,8 @@ turned off).
 {{- $tokenAudience := $caj.tokenAudience | default dict }}
 {{- $audienceObject := $tokenAudience.fromObject | default dict }}
 {{- $trustedPeer := $tokenAudience.trustedPeer | default dict }}
+{{- $platform := include "radar-hub.platform" . }}
+{{- $nkpToken := include "radar-hub.nkpTokenMode" . }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -85,8 +87,9 @@ subjects:
     namespace: {{ .Release.Namespace }}
 {{- if $caj.allNamespaces }}
 ---
-{{- /* Read access to Secrets and Clusters in every namespace, and to the
-       resource the token audience is read from when one is set. Radar's
+{{- /* Read access to Secrets and Clusters in every namespace, to the
+       resource the token audience is read from when one is set, and on NKP
+       in token mode to the KommanderClusters the audience is read from. Radar's
        installers (HelmChartProxy) in every namespace: the controller
        creates one per namespace that holds a Cluster and removes the ones
        it made. Kubernetes can't limit create or list to a name. Each
@@ -110,6 +113,11 @@ rules:
   {{- /* The one resource the token audience is read from. */}}
   - apiGroups: [{{ $audienceObject.group | default "" | quote }}]
     resources: [{{ $audienceObject.resource | quote }}]
+    verbs: ["get", "list", "watch"]
+  {{- end }}
+  {{- if $nkpToken }}
+  - apiGroups: ["kommander.mesosphere.io"]
+    resources: ["kommanderclusters"]
     verbs: ["get", "list", "watch"]
   {{- end }}
   {{- /* With Radar's install off, only what removing the controller's own
@@ -184,6 +192,40 @@ subjects:
   - kind: ServiceAccount
     name: {{ $name }}
     namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- if $nkpToken }}
+---
+{{- /* On NKP in token mode the controller reads KommanderClusters in every
+       namespace, also outside the watched ones: a cluster's Dex client is
+       given to it only when no other KommanderCluster anywhere could claim
+       the same client. Read only. */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-kommanderclusters
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+rules:
+  - apiGroups: ["kommander.mesosphere.io"]
+    resources: ["kommanderclusters"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-kommanderclusters
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}-kommanderclusters
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
 {{- end }}
 {{- end }}
 ---
@@ -324,6 +366,23 @@ spec:
             - name: CAPI_KEYSYNC_TRUSTED_PEER_VALUE
               value: {{ $trustedPeer.value | default .Values.auth.oidc.clientID | quote }}
             {{- end }}
+            {{- with $platform }}
+            - name: CAPI_KEYSYNC_PLATFORM
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if and (eq $platform "nkp") (include "radar-hub.installRadarEnabled" .) }}
+            {{- /* With a namespace list too, where the chart makes the
+                   installers: the controller warns about clusters that
+                   install can't serve. */}}
+            - name: CAPI_KEYSYNC_NKP_INSTALLS_RADAR
+              value: "true"
+            {{- end }}
+            {{- if $nkpToken }}
+            {{- /* Turns on NKP's audiences, and is what the controller adds to
+                   each cluster's Dex client trustedPeers. */}}
+            - name: CAPI_KEYSYNC_NKP_HUB_CLIENT_ID
+              value: {{ .Values.auth.oidc.clientID | quote }}
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz
@@ -389,6 +448,107 @@ subjects:
   - kind: ServiceAccount
     name: {{ $name }}
     namespace: {{ .Release.Namespace }}
+{{- end }}
+{{- if $nkpToken }}
+---
+{{- /* The only write outside the release namespace: patch on NKP's Dex
+       clients, in namespace kommander only, to add this hub to each
+       cluster's client trustedPeers. It is not limited by resourceNames
+       because the client names are only known once clusters exist, so it
+       covers every field of every Dex client in kommander. */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-trusted-peer
+  namespace: kommander
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+rules:
+  - apiGroups: ["dex.mesosphere.io"]
+    resources: ["clients"]
+    verbs: ["get", "list", "watch", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-trusted-peer
+  namespace: kommander
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-trusted-peer
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+{{- /* The Role above allows any change to any Dex client in kommander. This
+       policy narrows what the controller's ServiceAccount may actually do
+       to the one change it makes: add the hub's client ID to
+       spec.trustedPeers, keeping every entry already there and every other
+       field as it was. Requests from anyone else are not matched. Without
+       the policy the Role would be the only limit, so a cluster that doesn't
+       serve ValidatingAdmissionPolicy is refused. Helm lists kinds only when
+       it has asked a cluster, so `helm template` renders the policy. */}}
+{{- if and (.Capabilities.APIVersions.Has "v1/ConfigMap") (not (.Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy")) }}
+{{- fail "platform=nkp with auth.oidc.clusterAccess=token needs a cluster that serves ValidatingAdmissionPolicy (Kubernetes 1.30 or later; NKP 2.18 and later run 1.35 or later). The hub adds itself to NKP's Dex clients, and that policy is what holds it to that one change." }}
+{{- end }}
+{{- $sa := printf "system:serviceaccount:%s:%s" .Release.Namespace $name }}
+{{- $keep := list "displayName" "clientSecretRef" "redirectURIs" "public" "logoURL" }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}-trusted-peer
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: kommander
+    resourceRules:
+      - apiGroups: ["dex.mesosphere.io"]
+        apiVersions: ["*"]
+        operations: ["UPDATE"]
+        resources: ["clients"]
+  matchConditions:
+    - name: capi-keysync-only
+      expression: request.userInfo.username == {{ $sa | toJson }}
+  validations:
+    - expression: >-
+        has(object.spec.trustedPeers) && has(oldObject.spec.trustedPeers) &&
+        oldObject.spec.trustedPeers.all(p, p in object.spec.trustedPeers) &&
+        object.spec.trustedPeers.all(p, p in oldObject.spec.trustedPeers || p == {{ .Values.auth.oidc.clientID | toString | toJson }})
+      message: {{ printf "%s may only add %s to an existing spec.trustedPeers list, keeping every entry already there" $sa (.Values.auth.oidc.clientID | toString) | quote }}
+    {{- range $f := $keep }}
+    - expression: >-
+        has(object.spec.{{ $f }}) == has(oldObject.spec.{{ $f }}) &&
+        (!has(object.spec.{{ $f }}) || object.spec.{{ $f }} == oldObject.spec.{{ $f }})
+      message: {{ printf "%s may not change spec.%s" $sa $f | quote }}
+    {{- end }}
+    {{- range $f := list "labels" "annotations" "finalizers" "ownerReferences" }}
+    - expression: >-
+        has(object.metadata.{{ $f }}) == has(oldObject.metadata.{{ $f }}) &&
+        (!has(object.metadata.{{ $f }}) || object.metadata.{{ $f }} == oldObject.metadata.{{ $f }})
+      message: {{ printf "%s may not change metadata.%s" $sa $f | quote }}
+    {{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}-trusted-peer
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: capi-keysync
+spec:
+  policyName: {{ $name }}-trusted-peer
+  validationActions: ["Deny"]
 {{- end }}
 {{- if include "radar-hub.clusterAPIJoinNetworkPolicyEnabled" . }}
 {{- $np := $caj.networkPolicy | default dict }}
