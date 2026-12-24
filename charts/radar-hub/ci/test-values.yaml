@@ -4,7 +4,7 @@
 # fail() guards so ct lint can validate without out-of-band overrides.
 # Mirrors what a real customer install needs at minimum:
 #   - hub.publicURL          (required; schema enforces minLength: 1)
-#   - hub.cookiePassword     (required; 32+ bytes)
+#   - hub.cookiePassword     (generated when unset; set here so the install is repeatable)
 #   - auth.breakGlass.*      (required pairing of email + a credential)
 # Postgres: left unset -> the bundled eval DB (postgres.bundled.enabled=true)
 #   is the default, so nothing to configure here.
