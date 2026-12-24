@@ -14,6 +14,10 @@ Web image:      {{ include "radar-hub.webImage" . }}
 {{- $portForward := and $loopback (not (include "radar-hub.publicURLFronted" .)) }}
 Public URL:     {{ default "(not set - set hub.publicURL)" $publicURL }}{{ if $loopback }} (localhost: browser only, never given to agents){{ end }}
 Org name:       {{ .Values.hub.orgName }}
+{{- if and (eq (include "radar-hub.platform" .) "nkp") (not (include "radar-hub.clusterAPIJoinEnabled" .)) }}
+Platform:       nkp. It has no effect without clusterAPIJoin.enabled=true:
+                today platform nkp only changes how Cluster API join works.
+{{- end }}
 {{- if include "radar-hub.clusterAPIJoinEnabled" . }}
 
 Cluster API join: enabled, watching {{ if .Values.clusterAPIJoin.allNamespaces }}every namespace{{ else }}{{ join ", " .Values.clusterAPIJoin.namespaces }}{{ end }}.
@@ -24,6 +28,11 @@ Cluster API join: enabled, watching {{ if .Values.clusterAPIJoin.allNamespaces }
   for Helm. Turning clusterAPIJoin.radar off or uninstalling this release removes
   Radar from them. Progress per cluster:
     kubectl get helmreleaseproxy -n {{ first .Values.clusterAPIJoin.namespaces }}
+{{- end }}
+{{- if include "radar-hub.nkpTokenMode" . }}
+  NKP: each cluster's sign-in client comes from its KommanderCluster, and the
+  controller adds "{{ .Values.auth.oidc.clientID }}" to the trustedPeers of NKP's Dex clients in
+  namespace kommander. Uninstalling this release leaves those entries in place.
 {{- end }}
 {{- end }}
 

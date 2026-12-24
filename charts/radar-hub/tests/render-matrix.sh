@@ -118,8 +118,9 @@ has() { # has <description> <regex> <extra args...>
   else printf '  FAIL  %-46s missing: %s\n' "$desc" "$pat"; fails=$((fails+1)); fi
 }
 lacks() { # lacks <description> <regex> <extra args...>
-  local desc="$1" pat="$2"; shift 2
-  if render "$@" | grep -qE -- "$pat"; then printf '  FAIL  %-46s present but must not be: %s\n' "$desc" "$pat"; fails=$((fails+1))
+  local desc="$1" pat="$2" out; shift 2
+  if ! out=$(render "$@"); then printf '  FAIL  %-46s the chart refused to render\n' "$desc"; fails=$((fails+1))
+  elif echo "$out" | grep -qE -- "$pat"; then printf '  FAIL  %-46s present but must not be: %s\n' "$desc" "$pat"; fails=$((fails+1))
   else printf '  ok    %-46s absent\n' "$desc"; fi
 }
 
@@ -524,6 +525,49 @@ check "a field under metadata"                  refuse "${TOK[@]}" "${OBJ[@]}" "
 check "a value with a quote, schema skipped"    refuse "${TOK[@]}" "${OBJ[@]}" "${TP[@]}" --set "$TA.trustedPeer.value=a\"b" --skip-schema-validation
 check "trusted peer values with the feature off" render "${TP[@]}"
 
+echo "Cluster API join on NKP"
+NKP=(--set platform=nkp --set image.hub.tag=1.18.2)
+check "nkp in token mode"                       render "${TOK[@]}" "${NKP[@]}"
+check "nkp outside token mode"                  render "${CAJNS[@]}" "${NKP[@]}"
+envis "the platform reaches the controller"     CAPI_KEYSYNC_PLATFORM nkp "${TOK[@]}" "${NKP[@]}"
+envis "the hub's client ID reaches it"          CAPI_KEYSYNC_NKP_HUB_CLIENT_ID c "${TOK[@]}" "${NKP[@]}"
+envis "the hub is told to use the audiences"    RADAR_HUB_OIDC_CLUSTER_AUDIENCES_FROM_CLUSTER_API true "${TOK[@]}" "${NKP[@]}"
+has   "the Dex clients Role is in kommander"    'name: t-radar-hub-capi-keysync-trusted-peer' "${TOK[@]}" "${NKP[@]}"
+has   "KommanderClusters are readable"          'resources: \["kommanderclusters"\]' "${TOK[@]}" "${NKP[@]}" --show-only templates/cluster-api-join.yaml
+kindsare "Dex client Role, KommanderCluster read, policy" 'ClusterRole=1 ClusterRoleBinding=1 Deployment=1 NetworkPolicy=1 Role=4 RoleBinding=4 ServiceAccount=1 ValidatingAdmissionPolicy=1 ValidatingAdmissionPolicyBinding=1' "${TOK[@]}" "${NKP[@]}"
+check "refused where the admission API is missing" refuse "${TOK[@]}" "${NKP[@]}" --api-versions v1/ConfigMap
+has   "the admission policy with the API"       'kind: ValidatingAdmissionPolicy$' "${TOK[@]}" "${NKP[@]}" --api-versions v1/ConfigMap --api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy
+lacks "no admission policy outside token mode"  'kind: ValidatingAdmissionPolicy' "${CAJNS[@]}" "${NKP[@]}"
+lacks "no admission policy for a generic peer"  'kind: ValidatingAdmissionPolicy' "${TOK[@]}" "${OBJ[@]}" "${TP[@]}" --api-versions v1/ConfigMap --api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy
+lacks "no Dex access outside token mode"        'trusted-peer|kommanderclusters|NKP_HUB_CLIENT_ID|CLUSTER_AUDIENCES_FROM_CLUSTER_API' "${CAJNS[@]}" "${NKP[@]}"
+lacks "nothing NKP without the platform"        'CAPI_KEYSYNC_PLATFORM|trusted-peer|kommander' "${TOK[@]}"
+check "an unknown platform"                     refuse "${TOK[@]}" --set platform=rancher
+check "an unknown platform, schema skipped"     refuse "${TOK[@]}" --set platform=rancher --skip-schema-validation
+check "an unknown platform, join off, schema skipped" refuse --set platform=rancher --skip-schema-validation
+check "clusterAPIJoin.platform (moved to the top)" refuse "${TOK[@]}" --set clusterAPIJoin.platform=nkp
+check "nkp with a hand-set annotation"          refuse "${TOK[@]}" "${NKP[@]}" "${ANN[@]}"
+check "nkp with a hand-set scope"               refuse "${CAJNS[@]}" "${NKP[@]}" --set "$TA.scopes[0]=audience:server:client_id:{audience}"
+check "nkp with fromObject"                     refuse "${TOK[@]}" "${NKP[@]}" "${OBJ[@]}"
+check "nkp with fromObject, schema skipped"     refuse "${TOK[@]}" "${NKP[@]}" "${OBJ[@]}" --skip-schema-validation
+check "nkp with a trusted peer"                 refuse "${TOK[@]}" "${NKP[@]}" --set "$TA.trustedPeer.resource=oidcclients" --set "$TA.trustedPeer.namespace=idp" --set "$TA.trustedPeer.fieldPath=spec.trustedPeers"
+check "nkp with the access token relayed"       refuse "${TOK[@]}" "${NKP[@]}" --set auth.oidc.clusterToken=access_token --set auth.oidc.clusterTokenAudience=api
+check "nkp with the MCP token exchange"         refuse "${TOK[@]}" "${NKP[@]}" --set auth.oidc.mcpOAuth.enabled=true --set auth.oidc.mcpOAuth.tokenExchange.strategy=rfc8693
+check "nkp on hub 1.18.2"                       render "${TOK[@]}" "${NKP[@]}" --set image.hub.tag=1.18.2
+check "nkp on hub 1.18.1"                       refuse "${TOK[@]}" "${NKP[@]}" --set image.hub.tag=1.18.1
+check "nkp on hub 1.18.2-rc.1 by hand"          refuse "${TOK[@]}" "${NKP[@]}" --set image.hub.tag=1.18.2-rc.1
+check "nkp outside token mode on hub 1.18.1"    refuse "${CAJNS[@]}" "${NKP[@]}" --set image.hub.tag=1.18.1
+check "nkp outside token mode on hub latest"    refuse "${CAJNS[@]}" "${NKP[@]}" --set image.hub.tag=latest
+lacks "one CA source with your own caBundle"    'caBundleExistingSecret' "${TOK[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true --set "clusterAPIJoin.radar.values.auth.userTokenServer.caBundle=x" --show-only templates/cluster-api-install-radar.yaml
+check "nkp with a fixed Radar namespace"        refuse "${TOK[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.namespace=tenant-a
+check "nkp with namespaceFromCluster"           refuse "${TOK[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.namespaceFromCluster=true
+check "nkp with a proxy url of your own"        refuse "${TOK[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.values.auth.userTokenServer.url=https://p.example
+check "nkp with an empty proxy url"             render "${TOK[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true --set-string clusterAPIJoin.radar.values.auth.userTokenServer.url=
+check "nkp with the feature off"                render --set platform=nkp
+check "nkp with the feature off, any hub"       render --set platform=nkp --set image.hub.tag=latest
+has   "Radar goes to the proxy in token mode"   'kube-oidc-proxy.\{\{ .Cluster.metadata.namespace \}\}.svc:443' "${TOK[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true --show-only templates/cluster-api-install-radar.yaml
+has   "and keeps it with an empty url"          'url: https://kube-oidc-proxy' "${TOK[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true --set-string clusterAPIJoin.radar.values.auth.userTokenServer.url= --show-only templates/cluster-api-install-radar.yaml
+lacks "no proxy outside token mode"             'kube-oidc-proxy' "${CAJNS[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true
+
 echo "Cluster API join installs Radar"
 IR=("${CAJNS[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.chart.version=1.24.2)
 IRV=clusterAPIJoin.radar.values
@@ -560,6 +604,8 @@ check "a cluster without the add-on provider"   refuse "${IR[@]}" --api-versions
 check "a cluster with the add-on provider"      render "${IR[@]}" --api-versions v1/ConfigMap --api-versions addons.cluster.x-k8s.io/v1alpha1/HelmChartProxy
 envis "the hub accepts what is installed"       HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS obs/agent-radar "${IR[@]}" --set clusterAPIJoin.radar.namespace=obs --set clusterAPIJoin.radar.releaseName=agent
 envis "one account per namespace"               HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS capi-a/radar,capi-b/radar "${IR[@]}" --set clusterAPIJoin.radar.namespaceFromCluster=true --set-json 'clusterAPIJoin.serviceAccounts=[]'
+envis "no listed account per namespace on nkp"   HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS '' "${IR[@]}" --set platform=nkp --set image.hub.tag=1.18.2 --set-json 'clusterAPIJoin.serviceAccounts=[]'
+envis "Radar per cluster namespace on nkp"      HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNT_IN_CLUSTER_NAMESPACE radar "${IR[@]}" --set platform=nkp --set image.hub.tag=1.18.2 --set-json 'clusterAPIJoin.serviceAccounts=[]'
 envis "the hub is told the chart installs Radar"  HUB_CLUSTER_API_JOIN_INSTALLS_RADAR true "${IR[@]}"
 lacks "the hub is not told so when it is off"     'HUB_CLUSTER_API_JOIN_INSTALLS_RADAR' "${CAJNS[@]}"
 has   "Radar's self-upgrade is off"             '^    disableSelfUpgrade: true$' "${IR[@]}"
@@ -604,7 +650,7 @@ radar_renders() {
   if ! render "${IR[@]}" "$@" --show-only templates/cluster-api-install-radar.yaml | python3 -c '
 import sys, yaml
 doc = next(d for d in yaml.safe_load_all(sys.stdin) if d)
-sys.stdout.write(doc["spec"]["valuesTemplate"].replace("{{ .Cluster.metadata.name }}", "c1"))' > "$radar_values" 2>/dev/null; then
+sys.stdout.write(doc["spec"]["valuesTemplate"].replace("{{ .Cluster.metadata.name }}", "c1").replace("{{ .Cluster.metadata.namespace }}", "capi-a"))' > "$radar_values" 2>/dev/null; then
     printf '  FAIL  %-46s %s\n' "$desc" "the hub chart did not render"; fails=$((fails+1)); return 1
   fi
   local out
@@ -641,6 +687,21 @@ if grep -q serviceAccountToken "$RADAR_CHART/values.yaml"; then
     fi
   else
     printf '  skip  %-46s %s\n' "Radar chart, token + userTokenServer" "this Radar chart has no auth.userTokenServer"
+  fi
+  # platform nkp fills in NKP's kube-oidc-proxy; an empty url in
+  # clusterAPIJoin.radar.values must not leave Radar a CA without an address.
+  if grep -q userTokenServer "$RADAR_CHART/values.yaml"; then
+    for nkpcase in omitted empty; do
+      nkpargs=("${TOKEN[@]}" --set platform=nkp --set image.hub.tag=1.18.2)
+      [ "$nkpcase" = empty ] && nkpargs+=(--set-string $IRV.auth.userTokenServer.url=)
+      if radar_renders "Radar chart, nkp, proxy url $nkpcase" "${nkpargs[@]}"; then
+        if grep -qF 'https://kube-oidc-proxy.' "$radar_out"; then
+          printf '  ok    %-46s %s\n' "Radar chart, nkp, proxy url $nkpcase" "render, proxy passed"
+        else
+          printf '  FAIL  %-46s %s\n' "Radar chart, nkp, proxy url $nkpcase" "the proxy address is not in the render"; fails=$((fails+1))
+        fi
+      fi
+    done
   fi
   rm -f "$radar_values" "$radar_out"
 else

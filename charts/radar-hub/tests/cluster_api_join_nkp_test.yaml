@@ -1,0 +1,562 @@
+# platform=nkp with Cluster API join: in token mode the controller may read
+# KommanderClusters and patch NKP's Dex clients in namespace kommander only,
+# and is told the hub's client ID. Outside token mode nkp gets none of that.
+# The patch is the controller's only write outside the release namespace, so
+# the tests pin the whole Role.
+suite: Cluster API join on NKP
+templates:
+  - templates/cluster-api-join.yaml
+  - templates/deployment-hub.yaml
+  - templates/secret.yaml
+release:
+  name: rel
+  namespace: hub-ns
+tests:
+  # ---- token mode ----------------------------------------------------------
+  - it: adds a Role and RoleBinding in kommander and an admission policy and binding
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    asserts:
+      - hasDocuments:
+          count: 15
+      - isKind:
+          of: ValidatingAdmissionPolicy
+        documentIndex: 12
+      - isKind:
+          of: ValidatingAdmissionPolicyBinding
+        documentIndex: 13
+
+  - it: lets the policy match only the controller's ServiceAccount, on Dex clients in kommander
+    template: templates/cluster-api-join.yaml
+    documentIndex: 12
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    asserts:
+      - equal:
+          path: spec.failurePolicy
+          value: Fail
+      - equal:
+          path: spec.matchConstraints
+          value:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: kommander
+            resourceRules:
+              - apiGroups: ["dex.mesosphere.io"]
+                apiVersions: ["*"]
+                operations: ["UPDATE"]
+                resources: ["clients"]
+      - equal:
+          path: spec.matchConditions
+          value:
+            - name: capi-keysync-only
+              expression: request.userInfo.username == "system:serviceaccount:hub-ns:rel-radar-hub-capi-keysync"
+      - equal:
+          path: spec.validations[0].expression
+          value: >-
+            has(object.spec.trustedPeers) && has(oldObject.spec.trustedPeers) &&
+            oldObject.spec.trustedPeers.all(p, p in object.spec.trustedPeers) &&
+            object.spec.trustedPeers.all(p, p in oldObject.spec.trustedPeers || p == "radar-hub")
+      - lengthEqual:
+          path: spec.validations
+          count: 10
+
+  - it: denies what the policy refuses
+    template: templates/cluster-api-join.yaml
+    documentIndex: 13
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    asserts:
+      - equal:
+          path: spec
+          value:
+            policyName: rel-radar-hub-capi-keysync-trusted-peer
+            validationActions: ["Deny"]
+
+  - it: refuses a cluster that doesn't serve the policy
+    template: templates/cluster-api-join.yaml
+    capabilities:
+      apiVersions:
+        - v1/ConfigMap
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs a cluster that serves ValidatingAdmissionPolicy"
+
+  - it: renders the policy on a cluster that serves it
+    template: templates/cluster-api-join.yaml
+    capabilities:
+      apiVersions:
+        - v1/ConfigMap
+        - admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    asserts:
+      - hasDocuments:
+          count: 15
+
+  - it: lets the controller patch NKP's Dex clients in kommander only
+    template: templates/cluster-api-join.yaml
+    documentIndex: 10
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    asserts:
+      - isKind:
+          of: Role
+      - equal:
+          path: metadata.name
+          value: rel-radar-hub-capi-keysync-trusted-peer
+      - equal:
+          path: metadata.namespace
+          value: kommander
+      - equal:
+          path: rules
+          value:
+            - apiGroups: ["dex.mesosphere.io"]
+              resources: ["clients"]
+              verbs: ["get", "list", "watch", "patch"]
+
+  - it: binds that Role to the controller's ServiceAccount only
+    template: templates/cluster-api-join.yaml
+    documentIndex: 11
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    asserts:
+      - isKind:
+          of: RoleBinding
+      - equal:
+          path: metadata.namespace
+          value: kommander
+      - equal:
+          path: roleRef
+          value:
+            apiGroup: rbac.authorization.k8s.io
+            kind: Role
+            name: rel-radar-hub-capi-keysync-trusted-peer
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: rel-radar-hub-capi-keysync
+              namespace: hub-ns
+
+  # Every namespace, not only the watched ones: a client is given to a
+  # cluster only when no KommanderCluster anywhere could claim it too.
+  - it: lets the controller read KommanderClusters in every namespace, read only
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    asserts:
+      - isKind:
+          of: ClusterRole
+      - equal:
+          path: metadata.name
+          value: rel-radar-hub-capi-keysync-kommanderclusters
+      - equal:
+          path: rules
+          value:
+            - apiGroups: ["kommander.mesosphere.io"]
+              resources: ["kommanderclusters"]
+              verbs: ["get", "list", "watch"]
+
+  - it: binds that ClusterRole to the controller's ServiceAccount only
+    template: templates/cluster-api-join.yaml
+    documentIndex: 8
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    asserts:
+      - isKind:
+          of: ClusterRoleBinding
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: rel-radar-hub-capi-keysync
+              namespace: hub-ns
+
+  - it: leaves the watched namespaces' Roles as they are
+    template: templates/cluster-api-join.yaml
+    documentIndex: 3
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: capi-a
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["cluster.x-k8s.io"]
+              resources: ["clusters"]
+              verbs: ["get", "list", "watch"]
+
+  - it: reads KommanderClusters everywhere with allNamespaces, and patches nothing there
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.namespaces: []
+    documentSelector:
+      path: kind
+      value: ClusterRole
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["cluster.x-k8s.io"]
+              resources: ["clusters"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["kommander.mesosphere.io"]
+              resources: ["kommanderclusters"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["addons.cluster.x-k8s.io"]
+              resources: ["helmchartproxies"]
+              verbs: ["list", "delete"]
+            - apiGroups: ["rbac.authorization.k8s.io"]
+              resources: ["clusterroles"]
+              resourceNames: ["rel-radar-hub-capi-keysync"]
+              verbs: ["get"]
+
+  - it: tells the controller the platform and the hub's client ID, and no audience setting
+    template: templates/cluster-api-join.yaml
+    documentIndex: 9
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_PLATFORM
+            value: nkp
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_NKP_HUB_CLIENT_ID
+            value: radar-hub
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_AUDIENCE_PREFIX
+          any: true
+
+  # With a namespace list the chart makes the installers, not the
+  # controller, which still has to warn about the split layout.
+  - it: tells the controller the chart installs Radar, with a namespace list too
+    template: templates/cluster-api-join.yaml
+    documentIndex: 9
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_NKP_INSTALLS_RADAR
+            value: "true"
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_INSTALL_RADAR_CONFIGMAP
+          any: true
+
+  - it: says nothing about installing Radar when the chart doesn't
+    template: templates/cluster-api-join.yaml
+    documentIndex: 9
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_NKP_INSTALLS_RADAR
+          any: true
+
+  - it: tells the hub to use the controller's audiences
+    template: templates/deployment-hub.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES_FROM_CLUSTER_API
+            value: "true"
+
+  # ---- outside token mode --------------------------------------------------
+  - it: changes nothing in NKP outside token mode
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      auth.oidc.clusterAccess: roles
+    asserts:
+      - hasDocuments:
+          count: 9
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_PLATFORM
+            value: nkp
+        documentIndex: 7
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_NKP_HUB_CLIENT_ID
+          any: true
+        documentIndex: 7
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              verbs: ["get", "list", "watch"]
+            - apiGroups: ["cluster.x-k8s.io"]
+              resources: ["clusters"]
+              verbs: ["get", "list", "watch"]
+        documentIndex: 3
+
+  - it: leaves the hub on one token for every cluster outside token mode
+    template: templates/deployment-hub.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      auth.oidc.clusterAccess: roles
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_OIDC_CLUSTER_AUDIENCES_FROM_CLUSTER_API
+          any: true
+
+  - it: renders no platform setting without a platform
+    template: templates/cluster-api-join.yaml
+    documentIndex: 7
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_PLATFORM
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_NKP_HUB_CLIENT_ID
+          any: true
+
+  # ---- refused -------------------------------------------------------------
+  - it: refuses a hand-set annotation next to it
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: fleet.example.com/oidc-client-id
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp and clusterAPIJoin.tokenAudience.clusterAnnotation are both set"
+
+  - it: refuses a hand-set prefix next to it, outside token mode too
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      auth.oidc.clusterAccess: roles
+      clusterAPIJoin.tokenAudience.prefix: oidc-
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp and clusterAPIJoin.tokenAudience.prefix are both set"
+
+  - it: refuses an unknown platform
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+    set:
+      platform: rancher
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/platform'"
+
+  - it: refuses it in token mode when the access token is relayed
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      auth.oidc.clusterToken: access_token
+      auth.oidc.clusterTokenAudience: kube
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp with auth.oidc.clusterAccess=token needs auth.oidc.clusterToken=id_token"
+
+  - it: refuses it in token mode on a hub that doesn't know the platform
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      image.hub.tag: "1.18.0"
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp with clusterAPIJoin.enabled needs radar-hub 1.18.2 or later"
+
+  - it: refuses it outside token mode on a hub that doesn't know the platform
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      auth.oidc.clusterAccess: roles
+      image.hub.tag: "1.18.0"
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp with clusterAPIJoin.enabled needs radar-hub 1.18.2 or later"
+
+  - it: refuses it on a hub tag it can't check
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      auth.oidc.clusterAccess: roles
+      image.hub.tag: latest
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp with clusterAPIJoin.enabled needs image.hub.tag to be a plain semver version of 1.18.2 or newer"
+
+  - it: refuses it on hub 1.18.1, which has no platform setting
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      image.hub.tag: "1.18.1"
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp with clusterAPIJoin.enabled needs radar-hub 1.18.2 or later"
+
+  - it: refuses a 1.18.2 prerelease that is not the chart's own version
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      image.hub.tag: "1.18.2-rc.1"
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp with clusterAPIJoin.enabled needs radar-hub 1.18.2 or later"
+
+  - it: accepts a 1.18.2 prerelease when it is the chart's own version
+    template: templates/secret.yaml
+    chart:
+      appVersion: "1.18.2-rc.1"
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      image.hub.tag: ""
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: refuses tokenAudience.fromObject next to it
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.resource: fleetclusters
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp and clusterAPIJoin.tokenAudience.fromObject are both set"
+
+  - it: refuses a fromObject field path alone next to it
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.tokenAudience.fromObject.fieldPath: status.oidcClient.name
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp and clusterAPIJoin.tokenAudience.fromObject are both set"
+
+  - it: refuses tokenAudience.trustedPeer next to it
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.tokenAudience.trustedPeer.resource: oidcclients
+      clusterAPIJoin.tokenAudience.trustedPeer.namespace: idp
+      clusterAPIJoin.tokenAudience.trustedPeer.fieldPath: spec.trustedPeers
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp and clusterAPIJoin.tokenAudience.trustedPeer are both set"
+
+  - it: refuses a hand-set scope next to it
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.tokenAudience.scopes: ["audience:server:client_id:{audience}"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp and clusterAPIJoin.tokenAudience.scopes are both set"
+
+  # The untouched defaults (empty strings, empty lists) are not settings.
+  - it: accepts the tokenAudience defaults written out
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.tokenAudience.clusterAnnotation: ""
+      clusterAPIJoin.tokenAudience.fromObject.group: ""
+      clusterAPIJoin.tokenAudience.fromObject.resource: ""
+      clusterAPIJoin.tokenAudience.trustedPeer.resource: ""
+      clusterAPIJoin.tokenAudience.scopes: []
+    asserts:
+      - notFailedTemplate: {}
+
+  # ---- Cluster API join off ------------------------------------------------
+  - it: renders with Cluster API join off, on any hub version
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      platform: nkp
+      image.hub.tag: "1.17.0"
+    asserts:
+      - notFailedTemplate: {}

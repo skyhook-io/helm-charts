@@ -316,9 +316,11 @@ select with `matchExpressions`, e.g. `{key: radar, operator: NotIn, values: ["fa
 
 **Where Radar is installed.** `clusterAPIJoin.radar.namespace` and
 `clusterAPIJoin.radar.releaseName` set the namespace and release name on each
-workload cluster. `clusterAPIJoin.radar.namespaceFromCluster: true` installs Radar in
-the namespace named like the Cluster object's namespace on the management
-cluster, for platforms that keep a cluster's add-ons there.
+workload cluster. `namespace` defaults to `radar`.
+`clusterAPIJoin.radar.namespaceFromCluster: true` installs Radar in the
+namespace named like the Cluster object's namespace on the management cluster,
+for platforms that keep a cluster's add-ons there. With `platform: nkp` Radar
+always goes there, and the chart refuses both settings. See [NKP](#nkp).
 
 **Versions.** `chart.version` is the Radar chart version on every selected
 cluster. It defaults to 1.25.0. Radar 1.25.0 or later joins this way. To
@@ -363,7 +365,8 @@ Under `roles` and `idp` it refuses `auth.kubernetesCredentials: user-token`,
 because the hub sends people's tokens only in token mode. If people's calls
 must go through a proxy in front of the API server, add its address and CA as
 `auth.userTokenServer` in `clusterAPIJoin.radar.values`; the chart cannot know
-them.
+them, except with `platform: nkp`, where it points Radar at each cluster's
+kube-oidc-proxy.
 
 **Extra Radar values.** `clusterAPIJoin.radar.values` is merged over what the chart
 fills in (`cloud.enabled`, `cloud.hubURL`,
@@ -433,6 +436,7 @@ Changing `clusterAPIJoin.radar.namespace`, `releaseName`, `chart.repoURL` or
 | `clusterAPIJoin.organization` | `""` | Id of the organization these clusters join. Required only on a hub with several organizations. |
 | `clusterAPIJoin.approval` | `auto` | `auto`: a new cluster joins right away. `manual`: an owner approves each one. |
 | `clusterAPIJoin.trustByDefault` | `false` | Whether a cluster that joins this way starts out trusted. |
+| `platform` | `""` | Top-level value. `nkp` on a hub that runs on an NKP management cluster. See [NKP](#nkp). |
 | `clusterAPIJoin.tokenAudience.*` | off | Gives each cluster its own sign-in token. See below. |
 | `clusterAPIJoin.radar.*` | off | Installs Radar on the clusters. See [Installing Radar on the clusters](#installing-radar-on-the-clusters). |
 | `clusterAPIJoin.controller.*` | | Resources, pod annotations, node selector, tolerations and affinity of the controller pod. |
@@ -449,7 +453,7 @@ cluster its own ID token with that audience. You do not list the clusters in
 
 Tell the controller where the audience is. Set one or more of these three
 places; for each cluster the controller takes the first that has a value, in
-this order:
+this order. On NKP, set `platform: nkp` instead, see [NKP](#nkp).
 
 ```yaml
 clusterAPIJoin:
@@ -589,6 +593,137 @@ cluster. To keep that narrow:
 - Keep only cluster clients in `trustedPeer.namespace`. The controller can't
   tell a cluster's client from any other object there.
 
+### NKP
+
+On a hub that runs on an NKP management cluster, set the top-level value
+`platform: nkp`. Today it changes only Cluster API join, so it has no effect
+without `clusterAPIJoin.enabled: true`; the install notes say so. It needs
+radar-hub 1.18.2 or later.
+
+```yaml
+platform: nkp
+clusterAPIJoin:
+  enabled: true
+  allNamespaces: true
+  trustByDefault: true
+  radar:
+    enabled: true
+    releaseName: radar-agent
+```
+
+With it, in every access mode:
+
+- Radar is installed on each cluster in the namespace named like the Cluster
+  object's namespace, the cluster's workspace namespace on standard NKP. The
+  chart refuses `clusterAPIJoin.radar.namespace` and
+  `clusterAPIJoin.radar.namespaceFromCluster`: a fixed namespace would be
+  accepted for every cluster, so a workspace user who can run pods in it on
+  the management cluster could join as the management cluster.
+
+With `auth.oidc.clusterAccess: token` as well, people open each cluster with
+their own NKP sign-in:
+
+- **Which KommanderCluster.** Each Cluster's `KommanderCluster` is the one
+  whose `spec.clusterRef.capiCluster` names it or, where that is not set, the
+  one with the Cluster's namespace and name. Only the management cluster's
+  `KommanderCluster` may name a Cluster in another namespace. A Cluster that
+  two `KommanderCluster` objects claim gets no audience.
+- **Radar's account.** The hub accepts the ServiceAccount the chart installs
+  Radar as only in each cluster's own namespace, and only for that cluster. A
+  ServiceAccount a workspace user makes in their namespace on the management
+  cluster can't join as the management cluster or as a cluster in another
+  namespace. An account you list yourself in `clusterAPIJoin.serviceAccounts`
+  is accepted for every cluster; list one only in a namespace workspace users
+  can't run pods in.
+- **Audience.** Each workload cluster's audience is
+  `dex-controller-<name>`, where `<name>` is `status.dextfaclientRef.name` of
+  its `KommanderCluster`. That name must be the one NKP gives the client it
+  makes for that cluster, `dextfa-client-<KommanderCluster name>-<5
+  characters>`; any other name, such as another cluster's client or
+  `dex-dka-client-kube-apiserver`, gets the cluster no audience. So does a
+  client that another `KommanderCluster`'s status also names, in any
+  namespace, not only the watched ones; neither cluster gets it. A
+  `KommanderCluster` with only the same name in another workspace changes
+  nothing. The management
+  cluster (its `KommanderCluster` is in `kommander` and has the
+  label `kommander.d2iq.io/host=true`) gets
+  `dex-controller-dex-dka-client-kube-apiserver`, the client its API server
+  trusts.
+- **Trusted peers.** The controller adds `auth.oidc.clientID` to
+  `spec.trustedPeers` of each of those Dex clients
+  (`clients.dex.mesosphere.io` in `kommander`). That includes
+  `dex-dka-client-kube-apiserver`, which NKP's own sign-in also uses. It only
+  adds the entry, never changes or removes anything else, and adds it again if
+  NKP writes the list back without it. Uninstalling the hub leaves the entries
+  in place; remove them with `kubectl -n kommander edit clients.dex.mesosphere.io <name>`.
+- **The list must exist.** The controller never creates `spec.trustedPeers`.
+  A Dex client without that list keeps its cluster's audience, but Dex
+  refuses the hub that cluster's token, so people can't open the cluster
+  from the hub with their own sign-in. The controller logs it with reason
+  `no_field`. Add the list holding `auth.oidc.clientID` to that client; the
+  controller keeps the entry from then on.
+- **No guessing.** A cluster with no `KommanderCluster`, no
+  `dextfaclientRef`, or no Dex client of that name gets no audience, so
+  people can't open it from the hub. Until the controller has read the Dex
+  clients, no cluster gets an audience; if it can't read them at all,
+  joining still works and every cluster stays without one. The controller
+  logs the reason and counts it in
+  `capi_keysync_clusters_without_audience` (`missing`, `invalid`, `shared`,
+  `unverified`).
+- **Radar.** Radar sends people's calls to
+  `https://kube-oidc-proxy.<cluster namespace>.svc:443` and trusts the CA in
+  the Secret `kube-oidc-proxy-server-tls` there. A CA of your own under
+  `clusterAPIJoin.radar.values.auth.userTokenServer` (`caBundle`,
+  `caBundleExistingConfigMap` or `caBundleExistingSecret`) replaces all of
+  the Secret settings. The chart refuses a `url` of your own there; an empty
+  one keeps the proxy's address.
+- **Not supported: a `KommanderCluster` in another namespace than its
+  Cluster.** The chart installs Radar in the Cluster object's namespace and
+  points it at the kube-oidc-proxy there, because the Cluster API add-on
+  provider only knows the Cluster object. That is right for workload
+  clusters, whose `KommanderCluster` sits next to their Cluster. Some NKP
+  installs keep the management Cluster in another namespace, for example
+  `default`, with its `KommanderCluster` in `kommander`. For such a cluster
+  Radar is pointed at a kube-oidc-proxy and its CA Secret
+  `kube-oidc-proxy-server-tls` in the Cluster's namespace, where NKP doesn't
+  put them. In token mode Radar's pod may not start, so the cluster may never
+  show on the hub; if it does, opening it with your own sign-in fails. On that
+  cluster, `kubectl describe pod -n <Cluster namespace> -l
+  app.kubernetes.io/name=radar` shows a `FailedMount` event for the missing
+  Secret. The controller logs `this cluster's KommanderCluster is in another
+  namespace than its Cluster object`.
+- **Permissions.** The controller gets `get`, `list` and `watch` on
+  `kommanderclusters` in every namespace, and a Role in `kommander`
+  with `get`, `list`, `watch` and `patch` on `clients.dex.mesosphere.io`. That
+  Role alone allows patching any field of every Dex client in `kommander`,
+  including NKP's own sign-in client; it is not limited to some names
+  because the client names are only known once clusters exist.
+- **Admission policy.** The chart also installs a ValidatingAdmissionPolicy
+  and its binding (`<fullname>-capi-keysync-trusted-peer`) that hold the
+  controller's ServiceAccount to the one change it makes: it may add
+  `auth.oidc.clientID` to an existing `spec.trustedPeers` list of a Dex
+  client in `kommander`, keeping every entry there, and may change nothing
+  else in the spec, labels, annotations, finalizers or owner references.
+  Anything else it sends is denied, and if the policy can't be evaluated its
+  request is denied too. Requests from anyone else are not affected. The
+  policy needs Kubernetes 1.30 or later (NKP 2.18 and later run 1.35 or
+  later); the chart refuses to install on a cluster that doesn't serve
+  `ValidatingAdmissionPolicy`.
+- **Who you trust.** Whoever can edit a `KommanderCluster` in `kommander`
+  decides which cluster is the management cluster and which Cluster it
+  belongs to, and whoever can write a workload `KommanderCluster`'s status
+  picks its Dex client among the names allowed above. On NKP those are
+  platform admins and NKP's own controllers, who already hold the management
+  cluster's credentials.
+- **Requirements.** Leave `clusterAPIJoin.tokenAudience` empty, including
+  `fromObject` and `trustedPeer`; the chart refuses it next to
+  `platform: nkp`. The other token-mode requirements
+  above apply. Use `allNamespaces: true`, or list every namespace that holds
+  a Cluster. `KommanderCluster` objects are read in every namespace either
+  way. The controller
+  refuses to start where the `KommanderCluster` or Dex client APIs are
+  missing.
+
 ### What the chart creates
 
 In the release namespace: the controller Deployment and ServiceAccount
@@ -598,8 +733,8 @@ only `<fullname>-cluster-api-join`, and read only its own Deployment.
 Kubernetes cannot limit creating to one name. In each watched namespace: a
 Role and RoleBinding that let the controller `get`, `list` and `watch` Secrets
 and Cluster API `clusters`, and the resource named in
-`tokenAudience.fromObject` when one is set, and with `clusterAPIJoin.radar`
-one `HelmChartProxy`. With `allNamespaces` that is one ClusterRole and
+`tokenAudience.fromObject` when one is set, and `kommanderclusters` on NKP in
+token mode, and with `clusterAPIJoin.radar` one `HelmChartProxy`. With `allNamespaces` that is one ClusterRole and
 ClusterRoleBinding instead, and the `HelmChartProxy` objects are created by
 the controller, not the chart: the ClusterRole also lets it create, update
 and delete `HelmChartProxy` objects in every namespace, and the chart adds a
@@ -607,7 +742,10 @@ ConfigMap `<fullname>-install-radar` that the controller builds them from.
 The controller only changes or deletes the ones it created, and uninstalling
 the chart deletes them. With `tokenAudience.trustedPeer` set: one more
 Role and RoleBinding, in that namespace, for `get`, `list`, `watch` and
-`patch` on that resource.
+`patch` on that resource. On NKP in token mode: one more Role and
+RoleBinding, in `kommander`, for `get`, `list`, `watch` and `patch` on
+`clients.dex.mesosphere.io`, and a ValidatingAdmissionPolicy and binding that
+narrow that patch (see [NKP](#nkp)).
 
 The controller runs as one replica. Running two is not supported.
 
