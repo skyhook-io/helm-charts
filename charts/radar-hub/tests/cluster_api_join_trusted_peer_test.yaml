@@ -44,6 +44,26 @@ tests:
       - hasDocuments:
           count: 11
 
+  # The admission policy is for platform nkp's Dex clients only: a generic
+  # trusted peer gets none, on a cluster that serves the API too.
+  - it: adds no admission policy, even where the cluster serves it
+    template: templates/cluster-api-join.yaml
+    capabilities:
+      apiVersions:
+        - admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-trusted-peer.yaml
+    asserts:
+      - hasDocuments:
+          count: 11
+      - notEqual:
+          path: kind
+          value: ValidatingAdmissionPolicy
+      - notEqual:
+          path: kind
+          value: ValidatingAdmissionPolicyBinding
+
   - it: lets the controller patch exactly the named resource in the named namespace
     template: templates/cluster-api-join.yaml
     documentIndex: 8
