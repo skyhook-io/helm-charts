@@ -530,6 +530,11 @@
       },
       "additionalProperties": false
     },
+    "platform": {
+      "type": "string",
+      "enum": ["", "nkp"],
+      "description": "The platform the hub runs on. Empty is any Kubernetes. nkp: Nutanix Kubernetes Platform (NKP), with the hub on the NKP management cluster; today it changes Cluster API join only."
+    },
     "clusterAPIJoin": {
       "type": "object",
       "description": "Lets Radar in Cluster API workload clusters join with its own ServiceAccount token. Adds a controller that can read every Secret in the watched namespaces.",
@@ -578,7 +583,7 @@
         },
         "tokenAudience": {
           "type": "object",
-          "description": "Where the controller reads each cluster's sign-in token audience (the OIDC client ID its API server trusts). All sources empty = off.",
+          "description": "Where the controller reads each cluster's sign-in token audience (the OIDC client ID its API server trusts). All sources empty = off. Leave empty with platform nkp.",
           "properties": {
             "clusterAnnotation": {
               "type": "string",
@@ -770,11 +775,11 @@
             },
             "namespace": {
               "type": "string",
-              "description": "Namespace Radar is installed in on each workload cluster."
+              "description": "Namespace Radar is installed in on each workload cluster. Empty = radar. Leave empty with platform nkp."
             },
             "namespaceFromCluster": {
               "type": "boolean",
-              "description": "Install Radar in the namespace named like the Cluster object's namespace, instead of namespace."
+              "description": "Install Radar in the namespace named like the Cluster object's namespace, instead of namespace. Leave off with platform nkp."
             },
             "releaseName": {
               "type": "string",

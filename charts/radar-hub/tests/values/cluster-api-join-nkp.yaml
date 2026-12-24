@@ -1,0 +1,11 @@
+# cluster-api-join-token-mode.yaml plus platform=nkp: what a hub on an NKP
+# management cluster sets for per-person access: platform nkp needs every
+# namespace watched. Placeholders only, never
+# deployed.
+platform: nkp
+image:
+  hub:
+    tag: "1.18.2"
+clusterAPIJoin:
+  allNamespaces: true
+  namespaces: []
