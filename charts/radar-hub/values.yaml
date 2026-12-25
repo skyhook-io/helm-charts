@@ -15,8 +15,8 @@
 #   --set auth.breakGlass.password=<changeme>   (OR passwordHash)
 #
 # The license is OPTIONAL at install time: without one the hub starts up but
-# the web UI is gated on a license-required screen. Set license.key (below)
-# and redeploy to activate.
+# the web UI is gated on a license-required screen. To activate, sign in and
+# follow that screen (see License below), or set license.key and upgrade.
 #   --set license.key=<JWT>
 #
 # OIDC and ingress are optional but typical.
@@ -49,14 +49,20 @@ imagePullSecrets: []
 # License (Skyhook-issued JWT) — OPTIONAL
 # ---------------------------------------------------------------------------
 # Leave both empty to install without a license: the hub boots and the web UI
-# shows a license-required screen until you set one and redeploy.
+# shows a license-required screen until the hub has one.
 #
-# To activate, EITHER set license.key directly OR point at an existing Secret
-# with key `license`. Setting both fails the install with a clear error — the
-# deployment Pod reads via `default chartSecret existingSecret`, so an
-# existingSecret would silently win and the inline value would be ignored.
-# existingSecret is preferred for production so the JWT isn't in plaintext in
-# your values file.
+# With both empty, you can activate the hub from that screen: sign in, enter
+# your email, then the code Radar Cloud sends you. The hub gets its license
+# and renews it on its own, so nothing goes in this file. This needs hub
+# 1.18.1 or newer and outbound HTTPS to Radar Cloud, so it isn't available with
+# hub.airGapped.
+#
+# If you have a license to install yourself, EITHER set license.key directly OR
+# point at an existing Secret with key `license`. Setting both fails the install
+# with a clear error — the deployment Pod reads via
+# `default chartSecret existingSecret`, so an existingSecret would silently win
+# and the inline value would be ignored. existingSecret is preferred for
+# production so the JWT isn't in plaintext in your values file.
 license:
   key: ""
   existingSecret: ""
@@ -386,15 +392,15 @@ hub:
   # Air-gapped installs: no outbound connections at all
   # -------------------------------------------------------------------------
   # Set this true for a deployment that must not talk to anything outside your
-  # network. It is NOT cosmetic — it turns off the two things this hub does on
-  # its own initiative:
+  # network. It is NOT cosmetic — it turns off the calls this hub makes on its
+  # own initiative, including:
   #
   #   * the hourly check to api.github.com for the latest Radar version
   #     (pin `latestRadarVersion` below if you still want the UI to show one)
-  #   * the daily license renewal call to Radar Cloud
+  #   * license activation and renewal with Radar Cloud
   #
-  # An air-gapped license is issued by hand and installed as license.key, so
-  # there is nothing for the hub to renew and nobody for it to ask. Leaving
+  # An air-gapped license is a file you install as license.key (or through
+  # license.existingSecret) and replace yourself before it expires. Leaving
   # this false on an isolated network does not break the hub — the calls simply
   # fail and are logged — but it does mean the deployment is attempting egress,
   # which is usually the thing an air-gapped install is audited on.
@@ -403,12 +409,16 @@ hub:
   # pin image.hub.tag to something older, the render fails rather than
   # installing a hub that ignores this and keeps calling out.
   #
-  # REQUIRES A LICENSE THAT PERMITS IT. Air-gapped operation is part of a
-  # Custom contract; Enterprise buys self-hosting, which is the same product
-  # renewing its license once a day. Setting this with an Enterprise license
-  # makes the hub refuse to start, naming the reason — the chart cannot check
-  # it here, because the permission is a signed claim inside the license and
-  # verifying a signature is not something Helm templating can do.
+  # REQUIRES A LICENSE THAT PERMITS IT: an air-gapped license from Radar. With
+  # a license that renews online, the hub refuses to start, naming the reason —
+  # the chart cannot check it here, because the permission is a signed claim
+  # inside the license and verifying a signature is not something Helm
+  # templating can do.
+  #
+  # With no license at all, hub 1.18.1 or newer starts and shows its Hub ID
+  # once you sign in. You may need that ID to get the license. Older hubs
+  # refuse to start until the license is in place.
+  # See https://radarhq.io/docs/cloud/self-hosted/licensing
   airGapped: false
 
   # What the UI reports as the latest available Radar version.
@@ -420,9 +430,9 @@ hub:
   latestRadarVersion: ""
 
 
-  # Where the hub asks for a renewed license. Cloud-managed installs only, and
-  # the default is correct for every customer — override only if Skyhook has
-  # given you a different endpoint. Ignored entirely when airGapped is true.
+  # Where the hub gets and renews its license. The default is correct for every
+  # customer — override only if Skyhook has given you a different endpoint.
+  # Ignored entirely when airGapped is true.
   licenseServer: ""
 
   # The Radar Cloud web app this hub's license belongs to, as a bare http(s)

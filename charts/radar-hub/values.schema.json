@@ -409,11 +409,11 @@
         },
         "airGapped": {
           "type": "boolean",
-          "description": "Make no outbound connections at all: no Radar version check, no license renewal. For deployments audited on having no egress."
+          "description": "Make no outbound connections at all: no Radar version check, no license activation or renewal. Needs an air-gapped license. For deployments audited on having no egress."
         },
         "licenseServer": {
           "type": "string",
-          "description": "Where the hub asks for a renewed license. Empty means the Skyhook default. Ignored when airGapped is true."
+          "description": "Where the hub gets and renews its license. Empty means the Skyhook default. Ignored when airGapped is true."
         },
         "cloudAppURL": {
           "type": "string",

@@ -142,12 +142,11 @@ spec:
                   fieldPath: metadata.namespace
             - name: RADAR_HUB_RELEASE_NAME
               value: {{ .Release.Name | quote }}
-            {{- /* Air-gapped: the two calls the hub makes on its own
-                   initiative are the version poll and the license renewal.
-                   Pinning the version answers the first from config instead of
-                   from api.github.com; an empty license server stops the
-                   second. Both switches are needed for an air-gapped install
-                   to genuinely make no outbound connections. */}}
+            {{- /* Air-gapped: RADAR_HUB_AIR_GAPPED turns off the calls the
+                   hub makes on its own initiative, including the version poll
+                   and license activation and renewal, so the license server is
+                   left out. A pinned version is shown from config, without
+                   asking api.github.com. */}}
             {{- if .Values.hub.latestRadarVersion }}
             - name: HUB_LATEST_RADAR_VERSION
               value: {{ .Values.hub.latestRadarVersion | quote }}
