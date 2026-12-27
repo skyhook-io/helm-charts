@@ -218,11 +218,13 @@ shows a license-required screen. To activate, do one of these:
     and upgrade.
 
 The hub logs license verification at boot. Look for:
-  "license verified" — happy path
-  "license is expired (warn-only ...)" — past exp; the hub keeps working through the
-     license's grace period, if it has one
-  "no license configured — hub is blocked ..." — activate as described above
-  "license is invalid ..." — bad signature or claims; check the key you pasted
+  "license verified": the license is in use.
+  "license expired": most licenses keep the hub working for 30 more days, and
+    then it stops. A Free license the hub renews itself has no extra days: it
+    expires, and the hub stops, after 7 days without reaching Radar Cloud.
+  "no license configured": activate as described above.
+  "license is invalid": the signature or contents don't check out. Check the key
+    you pasted.
 
 REPLACING A LICENSE
 -------------------
