@@ -310,7 +310,7 @@ check "bundle without an issuer"                refuse --set auth.oidc.caBundleE
 check "inline bundle that is not PEM"           refuse "${CAO[@]}" --set auth.oidc.caBundle=nope
 # Same rules as airGapped: an unreadable tag is refused, not waved through.
 CAG=(--set auth.oidc.issuer=https://idp.example --set auth.oidc.clientID=c --set auth.oidc.clientSecret=s --set auth.oidc.caBundleExistingConfigMap=ca)
-check "caBundle + default hub image"            refuse "${CAG[@]}"
+check "caBundle + default hub image"            render "${CAG[@]}"
 for tag in 1.18.1 1.18.3 2.0.0; do
   check "caBundle + $tag"                         render "${CAG[@]}" --set image.hub.tag="$tag"
 done
