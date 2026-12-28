@@ -86,6 +86,10 @@ postgres:
       # (Argo/Flux), set this explicitly rather than relying on generation.
       password: ""
     persistence:
+      # To grow the disk, raise this and run `helm upgrade`. The storage class
+      # must allow expansion (allowVolumeExpansion: true), and a disk can't
+      # shrink. If the disk was created by chart 1.19.0 or older, grow it with
+      # kubectl instead: see "Grow the bundled database disk" in the README.
       size: 10Gi
       storageClass: ""          # cluster default when empty
     # Eval DB defaults. Requests keep it Burstable (guaranteed schedule) instead

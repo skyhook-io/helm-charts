@@ -93,6 +93,41 @@ StatefulSet all share this name.
 {{- end }}
 
 {{/*
+The claim the bundled Postgres StatefulSet uses: Kubernetes names it
+<template name>-<StatefulSet name>-<pod number>.
+*/}}
+{{- define "radar-hub.bundledPostgresClaimName" -}}
+data-{{ include "radar-hub.bundledPostgresName" . }}-0
+{{- end }}
+
+{{/*
+"true" when this release creates the claim: it doesn't exist yet, or this
+release already owns it. A claim the StatefulSet made itself (charts up to
+1.19.0) isn't owned by any release, and Helm would refuse to install over it.
+Takes a dict: root, claim (the lookup result).
+*/}}
+{{- define "radar-hub.bundledPostgresOwnsClaim" -}}
+{{- if not .claim -}}
+true
+{{- else if eq (dig "metadata" "annotations" "meta.helm.sh/release-name" "" .claim) .root.Release.Name -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
+The size of the bundled Postgres disk. For a claim this release doesn't own,
+that is the claim's own size, not the value.
+*/}}
+{{- define "radar-hub.bundledPostgresDiskSize" -}}
+{{- $claim := lookup "v1" "PersistentVolumeClaim" .Release.Namespace (include "radar-hub.bundledPostgresClaimName" .) -}}
+{{- if include "radar-hub.bundledPostgresOwnsClaim" (dict "root" . "claim" $claim) -}}
+{{- .Values.postgres.bundled.persistence.size -}}
+{{- else -}}
+{{- $claim.spec.resources.requests.storage -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 Postgres DSN source resolution. Returns the secretName + key the hub
 Deployment (main container + migrate initContainer) pulls HUB_DB_DSN from.
 Kept in one place so both stay in sync.

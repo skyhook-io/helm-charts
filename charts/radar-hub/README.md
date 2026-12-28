@@ -988,6 +988,31 @@ What the policies don't cover:
 A pod's own node can always connect to it, so health checks keep working,
 except under Istio ambient as above.
 
+## Grow the bundled database disk
+
+Raise `postgres.bundled.persistence.size` and run `helm upgrade`. The database
+keeps running, and the new size can take a few minutes to show. You need a
+storage class with `allowVolumeExpansion: true`. A disk can't shrink.
+
+If the upgrade fails because the storage can't be resized, set the size back to
+what it was and upgrade again.
+
+After the disk has grown, `helm rollback` to a revision with a smaller size
+fails. Run `helm upgrade` with the earlier values instead, but keep the current
+disk size. Reinstalling on a kept disk also needs at least its current size.
+
+If the disk was created by chart 1.19.0 or older, grow it with kubectl, then run
+`helm upgrade` with the same size:
+
+```sh
+kubectl -n <namespace> get pvc    # the one that starts with data- and ends with -postgres-0
+kubectl -n <namespace> patch pvc <name> \
+  -p '{"spec":{"resources":{"requests":{"storage":"50Gi"}}}}'
+```
+
+Uninstalling the chart keeps the disk and its data. So does setting
+`postgres.bundled.enabled=false`.
+
 ## Values
 
 See [`values.yaml`](values.yaml) for the full set, and
