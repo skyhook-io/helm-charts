@@ -175,8 +175,10 @@ tests:
       - failedTemplate:
           errorMessage: "auth.oidc.caBundle must be PEM: one or more certificates starting with -----BEGIN CERTIFICATE-----"
 
-  - it: refuses the chart's default hub image, which predates the CA bundle
+  - it: refuses a chart whose default hub image predates the CA bundle
     template: templates/secret.yaml
+    chart:
+      appVersion: "1.18.0"
     values:
       - values/oidc-base.yaml
     set:
