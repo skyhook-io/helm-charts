@@ -83,6 +83,16 @@ Postgres source:
   WARNING: single instance, no HA, no backups; in-cluster traffic is unencrypted (sslmode=disable).
     For production set postgres.bundled.enabled=false and use postgres.external.existingSecret
     (managed Postgres or a CloudNativePG cluster).
+  {{- $disk := include "radar-hub.bundledPostgresDiskSize" . }}
+  {{- if ne $disk .Values.postgres.bundled.persistence.size }}
+  WARNING: the database disk is {{ $disk }}, but postgres.bundled.persistence.size is {{ .Values.postgres.bundled.persistence.size }}. An older
+    chart created this disk, so that setting doesn't change it.
+    If {{ $disk }} is the size you want, set postgres.bundled.persistence.size={{ $disk }}.
+    To grow it to {{ .Values.postgres.bundled.persistence.size }}, if its storage class allows expansion, run this and then the same
+    helm upgrade again:
+      kubectl -n {{ .Release.Namespace }} patch pvc {{ include "radar-hub.bundledPostgresClaimName" . }} \
+        -p '{"spec":{"resources":{"requests":{"storage":"{{ .Values.postgres.bundled.persistence.size }}"}}}}'
+  {{- end }}
   {{- if not .Values.postgres.bundled.auth.password }}
   WARNING: GitOps (Argo/Flux): the bundled password is auto-generated and persisted via a cluster
     lookup, which does NOT work when the release is rendered without cluster access — each
