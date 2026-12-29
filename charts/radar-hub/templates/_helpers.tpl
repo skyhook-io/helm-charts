@@ -166,6 +166,11 @@ another, so an existing database stays on its own unless the user moved it.
   {{- if and $created $major (ne $created $major) -}}
     {{- fail (printf "postgres.bundled.image is %q, but this database was created on Postgres %s and Postgres %s can't open it. Nothing was changed. To stay on %s, leave postgres.bundled.image empty or set an image of Postgres %s. To move to %s, see \"Bundled Postgres version\" in the chart README." $image $created $major $created $created $major) -}}
   {{- end -}}
+  {{- $name := include "radar-hub.bundledPostgresName" . -}}
+  {{- if and (not $created) $major (ne $major "17") (lookup "v1" "Secret" .Release.Namespace $name) (lookup "v1" "PersistentVolumeClaim" .Release.Namespace (include "radar-hub.bundledPostgresClaimName" .)) (not (lookup "apps/v1" "StatefulSet" .Release.Namespace $name)) -}}
+    {{- /* Uninstalled while on a chart up to 1.19.0, which ran 17 by default. */ -}}
+    {{- fail (printf "postgres.bundled.image is %q, but the kept database disk has no recorded version. Charts up to 1.19.0 created it on Postgres 17 by default, and Postgres %s can't open that. Nothing was changed. To use version 17, leave postgres.bundled.image empty. If you know the database is on %s, record that and try again: kubectl -n %s annotate secret %s radar-hub.skyhook.io/postgres-major=%s" $image $major $major .Release.Namespace $name $major) -}}
+  {{- end -}}
   {{- $image -}}
 {{- else if $created -}}
   {{- printf "postgres:%s-alpine" $created -}}
