@@ -198,6 +198,10 @@ spec:
               value: {{ .Values.hub.orgName | quote }}
             - name: RADAR_HUB_AUDIT_RETENTION_DAYS
               value: {{ .Values.hub.auditRetentionDays | quote }}
+            {{- with .Values.hub.aiTranscriptRetentionDays }}
+            - name: RADAR_HUB_AI_TRANSCRIPT_RETENTION_DAYS
+              value: {{ . | quote }}
+            {{- end }}
             - name: RADAR_HUB_BRAND_NAME
               value: {{ .Values.branding.brandName | quote }}
             - name: RADAR_HUB_BRAND_DOCS_URL
