@@ -282,8 +282,13 @@ spec:
             - name: RADAR_HUB_OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
+                  {{- if .Values.auth.oidc.clientSecretGenerate }}
+                  name: {{ include "radar-hub.oidcClientSecretName" . | quote }}
+                  key: client-secret
+                  {{- else }}
                   name: {{ default (include "radar-hub.secretName" .) .Values.auth.oidc.clientSecretExistingSecret | quote }}
                   key: {{ ternary "client-secret" "oidc-client-secret" (ne .Values.auth.oidc.clientSecretExistingSecret "") | quote }}
+                  {{- end }}
             - name: RADAR_HUB_OIDC_CALLBACK_URL
               {{- /* Auto-derive from publicURL when not set. Customers
                      who terminate TLS at a separate ingress with a
@@ -492,6 +497,10 @@ spec:
               value: {{ $caj.trustByDefault | default false | quote }}
             - name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
               value: {{ join "," (include "radar-hub.clusterAPIJoinServiceAccounts" . | fromJsonArray) | quote }}
+            {{- with include "radar-hub.installRadarServiceAccountInClusterNamespace" . }}
+            - name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNT_IN_CLUSTER_NAMESPACE
+              value: {{ . | quote }}
+            {{- end }}
             {{- with $caj.issuers }}
             - name: HUB_CLUSTER_API_JOIN_ISSUERS
               value: {{ join "," . | quote }}

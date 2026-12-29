@@ -8,7 +8,7 @@
 #
 # Required values for a working install:
 #   --set hub.publicURL=https://radar.acme.example
-#   --set hub.cookiePassword=<32+ byte secret>
+#   # hub.cookiePassword: generated when unset, see below.
 #   # Postgres: bundled eval DB is ON by default (nothing to set). For
 #   # production: --set postgres.bundled.enabled=false --set postgres.external.existingSecret=<secret>
 #   --set auth.breakGlass.email=admin@acme.example
@@ -162,7 +162,13 @@ hub:
   # browsers); 0.0.0.0 and [::] need https.
   publicURL: ""
 
-  # Cookie sealing key — 32+ bytes. Generate with `openssl rand -base64 48`.
+  # Cookie sealing key, 32+ bytes. Leave both empty and the chart generates
+  # one (48 characters) into its own Secret, <fullname>-config, key
+  # cookie-password, and reuses it on every upgrade. A new cookie password
+  # signs everyone out.
+  # Argo CD and `helm template` render without reading the cluster, so they
+  # would generate a new one on every sync: there, set it yourself
+  # (`openssl rand -base64 48`) or use cookiePasswordExistingSecret.
   cookiePassword: ""
   cookiePasswordExistingSecret: ""   # Secret with key `cookie-password`.
 
@@ -586,6 +592,25 @@ enrollment:
   approval: auto
 
 # ---------------------------------------------------------------------------
+# Platform
+# ---------------------------------------------------------------------------
+# Which platform the hub runs on. "" (default) is any Kubernetes. "nkp" is
+# Nutanix Kubernetes Platform (NKP), with the hub on the NKP management
+# cluster, and turns on NKP handling where the hub needs it. Today that is
+# Cluster API join (clusterAPIJoin.enabled=true):
+#   - With auth.oidc.clusterAccess=token, each cluster's sign-in audience
+#     comes from NKP, the management cluster's included, and the controller
+#     adds auth.oidc.clientID to the trusted peers of NKP's Dex clients in
+#     namespace kommander. Uninstalling leaves those entries in place.
+#   - clusterAPIJoin.radar installs Radar in the Cluster's namespace (the
+#     workspace namespace on standard NKP), and in token mode points it at
+#     NKP's kube-oidc-proxy there.
+# Leave clusterAPIJoin.tokenAudience, clusterAPIJoin.radar.namespace and
+# auth.userTokenServer.url in clusterAPIJoin.radar.values empty with it. Needs radar-hub 1.18.2 or later
+# and clusterAPIJoin.allNamespaces=true.
+platform: ""
+
+# ---------------------------------------------------------------------------
 # Cluster API join (optional, OFF by default)
 # ---------------------------------------------------------------------------
 # For a hub that runs on a Cluster API management cluster. Radar in each
@@ -649,7 +674,8 @@ clusterAPIJoin:
   # cluster's client ID from the management cluster, so you don't list
   # clusters in auth.oidc.clusterAudiences and new clusters need no hub
   # restart. Needs clusterAccess=token and clusterToken=id_token. The default
-  # scopes fit Dex.
+  # scopes fit Dex. Leave it empty with platform nkp, which reads the
+  # audience from NKP.
   #
   # Set at least one place to read from. With several set, the controller
   # takes the first that has a value: clusterAnnotation, clusterLabel,
@@ -739,14 +765,17 @@ clusterAPIJoin:
     apiServerCIDRs: []
   # Install Radar on the workload clusters, so nobody installs it cluster by
   # cluster. Needs the Cluster API Add-on Provider for Helm on this cluster
-  # (clusterctl init --addon helm). The chart creates one HelmChartProxy in
-  # each namespace of clusterAPIJoin.namespaces; the provider installs the
-  # Radar chart on the clusters there, and Radar joins this hub with its
-  # ServiceAccount token. Not with allNamespaces.
+  # (clusterctl init --addon helm). There is one HelmChartProxy in each
+  # namespace that holds clusters: the chart creates them for
+  # clusterAPIJoin.namespaces, and with allNamespaces the key-sync controller
+  # creates one in every namespace that holds a Cluster, including namespaces
+  # created later. The provider installs the Radar chart on the clusters
+  # there, and Radar joins this hub with its ServiceAccount token.
   #
   # Turning this off, uninstalling the hub, removing a namespace from the
-  # list, or a cluster no longer matching the selector removes Radar from
-  # those clusters. The README has the details.
+  # list (or its last Cluster, with allNamespaces), or a cluster no longer
+  # matching the selector removes Radar from those clusters. The README has
+  # the details.
   radar:
     enabled: false
     # Which clusters get Radar, as a Kubernetes label selector on the Cluster
@@ -759,13 +788,13 @@ clusterAPIJoin:
       # refuses plain http.
       repoURL: oci://ghcr.io/skyhook-io/charts
       name: radar
-      # The Radar chart version to install. Radar 1.24.2 or later joins this
+      # The Radar chart version to install. Radar 1.25.1 or later joins this
       # way. Changing it upgrades every selected cluster at once.
-      # A range also works: 1.24.x follows new patch releases and 1.x new
+      # A range also works: 1.25.x follows new patch releases and 1.x new
       # minor releases. The provider then upgrades every selected cluster on
       # its own once a matching release is out, with nobody approving it.
       # Prefer an exact version unless you want that.
-      version: "1.24.2"
+      version: "1.25.1"
       # For a private registry: name of a Secret that must exist in every
       # watched namespace, holding registry credentials in the file format of
       # `helm registry login` (docker config.json). OCI repositories only.
@@ -776,10 +805,12 @@ clusterAPIJoin:
       # watched namespace with the CA certificate under the key ca.crt.
       caSecret: ""
     # Namespace Radar is installed in on each workload cluster. Created when
-    # missing.
-    namespace: radar
+    # missing. Empty = radar. Leave it empty with platform nkp, which installs
+    # Radar in each Cluster's namespace.
+    namespace: ""
     # Install Radar in the namespace named like the Cluster object's
-    # namespace on this cluster, instead of `namespace` above.
+    # namespace on this cluster, instead of `namespace` above. Leave it off
+    # with platform nkp, which does this already.
     namespaceFromCluster: false
     # Helm release name of Radar on each workload cluster. Radar's
     # ServiceAccount is named after it.
@@ -797,10 +828,12 @@ clusterAPIJoin:
     # under token that and auth.kubernetesCredentials=user-token. Values that
     # contradict token mode are refused, and so is user-token in the other
     # modes. A proxy in front of the API server (auth.userTokenServer) goes
-    # here. The hub names each cluster after its Cluster object, so
-    # cloud.clusterName and its prefix and suffix are refused. The provider
-    # fills in Go templates per cluster, e.g. "{{ .Cluster.metadata.name }}".
-    # Write them in a values file, quoted when the value starts with {{.
+    # here; with platform nkp under token the chart sets NKP's kube-oidc-proxy
+    # and only a CA of your own goes here. The hub names each cluster after
+    # its Cluster object, so cloud.clusterName and its prefix and suffix are
+    # refused. The provider fills in Go templates per cluster, e.g.
+    # "{{ .Cluster.metadata.name }}". Write them in a values file, quoted when
+    # the value starts with {{.
     values: {}
 
 # ---------------------------------------------------------------------------
@@ -823,6 +856,13 @@ auth:
     clientID: ""
     clientSecret: ""
     clientSecretExistingSecret: ""   # Secret with key `client-secret`.
+    # true = the chart generates the client secret (48 characters) and reuses
+    # it on every upgrade. Register this client with your identity provider
+    # using the Secret <fullname>-oidc-client, key client-secret. Leave
+    # clientSecret and clientSecretExistingSecret empty. Needs issuer. Argo CD
+    # and `helm template` would generate a new one on every sync: set the
+    # secret yourself there.
+    clientSecretGenerate: false
     callbackURL: ""      # <hub.publicURL>/api/auth/oidc/callback, path included
     # CA certificates to trust for an OIDC issuer whose certificate is signed by
     # a private CA. The system roots stay trusted. Set ONE of:

@@ -1,6 +1,7 @@
 suite: Cluster API join installs Radar
 templates:
   - templates/cluster-api-install-radar.yaml
+  - templates/cluster-api-join.yaml
   - templates/deployment-hub.yaml
   - templates/secret.yaml
 release:
@@ -74,7 +75,7 @@ tests:
             clusterSelector: {}
             repoURL: oci://ghcr.io/skyhook-io/charts
             chartName: radar
-            version: 1.24.2
+            version: 1.25.1
             namespace: radar
             releaseName: radar
             valuesTemplate: |
@@ -465,18 +466,221 @@ tests:
       - failedTemplate:
           errorPattern: "clusterAPIJoin.radar.enabled needs clusterAPIJoin.enabled=true"
 
-  - it: refuses clusterAPIJoin.radar with allNamespaces
+  - it: with allNamespaces renders the installer template for the controller and no proxies
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.releaseName: radar-agent
+      clusterAPIJoin.radar.namespaceFromCluster: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: rel-radar-hub-install-radar
+      - equal:
+          path: metadata.namespace
+          value: hub-ns
+      - equal:
+          path: data.install
+          value: "true"
+      - equal:
+          path: data.name
+          value: rel-radar-hub-install-radar-auto
+      - equal:
+          path: data.namespaceFromCluster
+          value: "true"
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: '"chartName":"radar".*"releaseName":"radar-agent".*"version":"1.24.2"'
+      - notMatchRegex:
+          path: data["spec.json"]
+          pattern: '"namespace":'
+      - matchRegex:
+          path: data["labels.json"]
+          pattern: '"app.kubernetes.io/managed-by":"radar-hub-capi-keysync"'
+
+  - it: with allNamespaces and a fixed Radar namespace the template carries it
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    asserts:
+      - equal:
+          path: data.namespaceFromCluster
+          value: "false"
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: '"namespace":"radar"'
+
+  - it: with allNamespaces and Radar's install off tells the controller to remove its proxies
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: data
+          value:
+            install: "false"
+
+  - it: renders nothing for Radar's install with a namespace list and the install off
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.namespaces: [fleet]
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: with allNamespaces points the controller at the template and its owner
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_INSTALL_RADAR_CONFIGMAP
+            value: rel-radar-hub-install-radar
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CAPI_KEYSYNC_INSTALL_RADAR_OWNER
+            value: rel-radar-hub-capi-keysync
+
+  - it: with allNamespaces and Radar in each Cluster's namespace the hub accepts that ServiceAccount there
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.releaseName: radar-agent
+      clusterAPIJoin.radar.namespaceFromCluster: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNT_IN_CLUSTER_NAMESPACE
+            value: radar-agent
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: ""
+
+  - it: with allNamespaces and a fixed Radar namespace the hub lists that ServiceAccount
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: radar/radar
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNT_IN_CLUSTER_NAMESPACE
+
+  - it: with allNamespaces and Radar's install on the controller may create and update installers
+    template: templates/cluster-api-join.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    documentSelector:
+      path: kind
+      value: ClusterRole
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups: ["addons.cluster.x-k8s.io"]
+            resources: ["helmchartproxies"]
+            verbs: ["list", "create", "update", "delete"]
+
+  - it: refuses Radar as the default ServiceAccount
     template: templates/secret.yaml
     values:
       - values/required-base.yaml
     set:
       clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.namespaceFromCluster: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+      clusterAPIJoin.radar.values.serviceAccount.create: false
+    asserts:
+      - failedTemplate:
+          errorPattern: 'runs Radar as the "default" ServiceAccount'
+
+  - it: with allNamespaces the template carries the registry Secrets
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
       clusterAPIJoin.allNamespaces: true
       clusterAPIJoin.radar.enabled: true
       clusterAPIJoin.radar.chart.version: 1.24.2
+      clusterAPIJoin.radar.chart.credentialsSecret: regcred
+      clusterAPIJoin.radar.chart.caSecret: registry-ca
     asserts:
-      - failedTemplate:
-          errorPattern: "can't be used with clusterAPIJoin.allNamespaces=true"
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: '"credentials":\{"secret":\{"name":"regcred"\}\}'
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: '"tlsConfig":\{"caSecret":\{"name":"registry-ca"\}\}'
 
   - it: refuses a hub address the workload clusters cannot dial
     template: templates/secret.yaml
@@ -501,7 +705,7 @@ tests:
       - failedTemplate:
           errorPattern: "needs hub.publicURL to be an https address"
 
-  - it: installs Radar 1.24.2 when no version is set
+  - it: installs Radar 1.25.1 when no version is set
     template: templates/cluster-api-install-radar.yaml
     documentIndex: 0
     values:
@@ -512,7 +716,7 @@ tests:
     asserts:
       - equal:
           path: spec.version
-          value: 1.24.2
+          value: 1.25.1
 
   - it: refuses an empty Radar chart version
     template: templates/secret.yaml
@@ -798,3 +1002,283 @@ tests:
       - notMatchRegex:
           path: spec.valuesTemplate
           pattern: kubernetesCredentials
+  - it: keeps the -auto suffix when the release name fills the 63-character limit
+    template: templates/cluster-api-install-radar.yaml
+    release:
+      name: rel
+      namespace: hub-ns
+    values:
+      - values/required-base.yaml
+    set:
+      fullnameOverride: a-very-long-radar-hub-release-name-that-fills-the-limit-xx
+      clusterAPIJoin.enabled: true
+      image.hub.tag: "1.18.1"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.releaseName: radar-agent
+      clusterAPIJoin.radar.namespaceFromCluster: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    asserts:
+      - matchRegex:
+          path: data.name
+          pattern: ^.{1,58}-auto$
+      - notEqual:
+          path: data.name
+          value: a-very-long-radar-hub-release-name-that-fills-the-limit-xx-inst
+
+  # ---- platform nkp ----------------------------------------------------------
+  - it: on NKP with allNamespaces the installer template follows each Cluster's namespace
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      platform: nkp
+      image.hub.tag: "1.18.2"
+      clusterAPIJoin.enabled: true
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    asserts:
+      - equal:
+          path: data.namespaceFromCluster
+          value: "true"
+      - notMatchRegex:
+          path: data["spec.json"]
+          pattern: '"namespace":'
+
+  - it: on NKP with allNamespaces the hub accepts Radar's ServiceAccount in each Cluster's namespace
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      platform: nkp
+      image.hub.tag: "1.18.2"
+      clusterAPIJoin.enabled: true
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.releaseName: radar-agent
+      clusterAPIJoin.radar.chart.version: 1.24.2
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNT_IN_CLUSTER_NAMESPACE
+            value: radar-agent
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: ""
+
+  - it: on NKP in token mode sends people's calls to each cluster's kube-oidc-proxy
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+    asserts:
+      - equal:
+          path: data.namespaceFromCluster
+          value: "true"
+      - notMatchRegex:
+          path: data["spec.json"]
+          pattern: '"namespace":'
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: '"valuesTemplate":"auth:\\n  kubernetesCredentials: user-token\\n  userTokenServer:\\n    caBundleExistingKey: ca\.crt\\n    caBundleExistingSecret: kube-oidc-proxy-server-tls\\n    url: https://kube-oidc-proxy\.\{\{ \.Cluster\.metadata\.namespace \}\}\.svc:443\\ncloud:\\n  defaultRbac:\\n    create: false\\n  enabled: true\\n  enrollment:\\n    serviceAccountToken:\\n      enabled: true\\n  hubURL: https://radar\.test\.example\\ndisableSelfUpgrade: true\\n"'
+
+  # An empty url would otherwise replace the proxy's address and leave Radar
+  # with the proxy's CA but no URL, which Radar's chart refuses.
+  - it: on NKP an empty proxy url in clusterAPIJoin.radar.values keeps the proxy's address
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.values.auth.userTokenServer.url: ""
+    asserts:
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: '"valuesTemplate":"auth:\\n  kubernetesCredentials: user-token\\n  userTokenServer:\\n    caBundleExistingKey: ca\.crt\\n    caBundleExistingSecret: kube-oidc-proxy-server-tls\\n    url: https://kube-oidc-proxy\.\{\{ \.Cluster\.metadata\.namespace \}\}\.svc:443\\ncloud:\\n  defaultRbac:\\n    create: false\\n  enabled: true\\n  enrollment:\\n    serviceAccountToken:\\n      enabled: true\\n  hubURL: https://radar\.test\.example\\ndisableSelfUpgrade: true\\n"'
+
+  - it: on NKP an empty proxy url next to a CA of your own keeps the proxy's address
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.values.auth.userTokenServer.url: ""
+      clusterAPIJoin.radar.values.auth.userTokenServer.caBundleExistingConfigMap: proxy-ca
+    asserts:
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: "url: https://kube-oidc-proxy.\\{\\{ .Cluster.metadata.namespace \\}\\}.svc:443\\\\n"
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: "caBundleExistingConfigMap: proxy-ca"
+      - notMatchRegex:
+          path: data["spec.json"]
+          pattern: "caBundleExistingSecret|caBundleExistingKey"
+
+  - it: on NKP in token mode refuses a proxy url of your own
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.values.auth.userTokenServer.url: https://proxy.example.com
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp and clusterAPIJoin.radar.values.auth.userTokenServer.url are both set"
+
+  - it: on NKP outside token mode accepts a proxy url, which Radar then doesn't use
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      platform: nkp
+      image.hub.tag: "1.18.2"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.namespaces: []
+      clusterAPIJoin.radar.values.auth.userTokenServer.url: https://proxy.example.com
+    asserts:
+      - notFailedTemplate: {}
+
+  # A fixed namespace would be accepted for every cluster, so a workspace
+  # user's pod in it on the management cluster could join as that cluster.
+  - it: on NKP refuses a fixed Radar namespace
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.namespace: radar-hub-agent
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp and clusterAPIJoin.radar.namespace are both set"
+
+  - it: on NKP outside token mode refuses a fixed Radar namespace too
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      auth.oidc.clusterAccess: idp
+      platform: nkp
+      image.hub.tag: "1.18.2"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.namespaces: []
+      clusterAPIJoin.radar.namespace: tenant-a
+    asserts:
+      - failedTemplate:
+          errorPattern: "platform=nkp and clusterAPIJoin.radar.namespace are both set"
+
+  - it: on NKP namespaceFromCluster true changes nothing
+    template: templates/cluster-api-install-radar.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      platform: nkp
+      image.hub.tag: "1.18.2"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.namespaces: []
+      clusterAPIJoin.radar.namespaceFromCluster: true
+    asserts:
+      - equal:
+          path: data.namespaceFromCluster
+          value: "true"
+
+  - it: on NKP accepts namespaceFromCluster false and an empty namespace
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+      - values/cluster-api-install-radar.yaml
+    set:
+      platform: nkp
+      image.hub.tag: "1.18.2"
+      clusterAPIJoin.allNamespaces: true
+      clusterAPIJoin.namespaces: []
+      clusterAPIJoin.radar.namespaceFromCluster: false
+      clusterAPIJoin.radar.namespace: ""
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: on NKP outside token mode sets no proxy
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      auth.oidc.clusterAccess: idp
+      clusterAPIJoin.radar.enabled: true
+    asserts:
+      - equal:
+          path: data.namespaceFromCluster
+          value: "true"
+      - notMatchRegex:
+          path: data["spec.json"]
+          pattern: '"namespace":'
+      - notMatchRegex:
+          path: data["spec.json"]
+          pattern: "userTokenServer|kubernetesCredentials"
+
+  - it: on NKP a CA bundle in clusterAPIJoin.radar.values is Radar's only CA source
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.values.auth.userTokenServer.caBundle: "-----BEGIN CERTIFICATE-----"
+    asserts:
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: '"valuesTemplate":"auth:\\n  kubernetesCredentials: user-token\\n  userTokenServer:\\n    caBundle: ''-----BEGIN CERTIFICATE-----''\\n    url: https://kube-oidc-proxy\.\{\{ \.Cluster\.metadata\.namespace \}\}\.svc:443\\ncloud:\\n  defaultRbac:\\n    create: false\\n  enabled: true\\n  enrollment:\\n    serviceAccountToken:\\n      enabled: true\\n  hubURL: https://radar\.test\.example\\ndisableSelfUpgrade: true\\n"'
+
+  - it: on NKP a ConfigMap CA in clusterAPIJoin.radar.values replaces the proxy's Secret
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.values.auth.userTokenServer.caBundleExistingConfigMap: proxy-ca
+    asserts:
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: "caBundleExistingConfigMap: proxy-ca"
+      - notMatchRegex:
+          path: data["spec.json"]
+          pattern: "caBundleExistingSecret|caBundleExistingKey"
+
+  - it: on NKP a Secret of your own keeps none of the proxy's Secret settings
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.values.auth.userTokenServer.caBundleExistingSecret: my-ca
+    asserts:
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: "caBundleExistingSecret: my-ca\\\\n"
+      - notMatchRegex:
+          path: data["spec.json"]
+          pattern: "caBundleExistingKey|kube-oidc-proxy-server-tls"
