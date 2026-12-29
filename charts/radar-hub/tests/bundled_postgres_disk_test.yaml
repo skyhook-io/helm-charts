@@ -38,7 +38,7 @@ tests:
         - apiVersion: apps/v1
           kind: StatefulSet
           metadata: {name: r-radar-hub-postgres, namespace: ns}
-          spec: {volumeClaimTemplates: [{metadata: {name: data}, spec: {resources: {requests: {storage: 10Gi}}}}]}
+          spec: {template: {spec: {containers: [{name: postgres, image: "postgres:17-alpine"}]}}, volumeClaimTemplates: [{metadata: {name: data}, spec: {resources: {requests: {storage: 10Gi}}}}]}
     asserts:
       - equal: {path: spec.resources.requests.storage, value: 80Gi}
         documentSelector: {path: kind, value: PersistentVolumeClaim}
@@ -62,7 +62,7 @@ tests:
         - apiVersion: apps/v1
           kind: StatefulSet
           metadata: {name: r-radar-hub-postgres, namespace: ns}
-          spec: {volumeClaimTemplates: [{metadata: {name: data}, spec: {resources: {requests: {storage: 20Gi}}}}]}
+          spec: {template: {spec: {containers: [{name: postgres, image: "postgres:17-alpine"}]}}, volumeClaimTemplates: [{metadata: {name: data}, spec: {resources: {requests: {storage: 20Gi}}}}]}
     asserts:
       - hasDocuments: {count: 3}
       - equal: {path: "spec.volumeClaimTemplates[0].spec.resources.requests.storage", value: 20Gi}

@@ -75,8 +75,12 @@ postgres:
     # Default ON: a bare install stands up an eval stack. For production, set
     # this false and configure `external`.
     enabled: true
-    # Docker Official Image. Override to a hardened/mirrored image if needed.
-    image: postgres:17-alpine
+    # Empty = the Docker Official Image: postgres:18-alpine on a new install. An
+    # existing database keeps the major version it was created on. Set it to use
+    # a hardened or mirrored image of that same major version.
+    # Argo CD: charts up to 1.19.0 created the database on 17, so set
+    # postgres:17-alpine if you installed one of those.
+    image: ""
     auth:
       database: radar_hub
       username: radar_hub
@@ -93,7 +97,7 @@ postgres:
       size: 10Gi
       storageClass: ""          # cluster default when empty
     # Eval DB defaults. Requests keep it Burstable (guaranteed schedule) instead
-    # of BestEffort. Memory limit is 512Mi, not 256Mi: postgres:17-alpine
+    # of BestEffort. Memory limit is 512Mi, not 256Mi: Postgres
     # (shared_buffers ~128Mi + WAL + connections) OOMKills under a 256Mi hard cap.
     # Override for heavier eval loads; production uses `external` anyway.
     resources:

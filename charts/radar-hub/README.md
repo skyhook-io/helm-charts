@@ -812,6 +812,45 @@ Both are generated once and reused on every `helm upgrade`. A new cookie passwor
 
 Argo CD and `helm template` render the chart without reading the cluster, so the chart can't see the value it generated before and makes a new one on every sync. There, set the values yourself or keep them in a Secret you manage.
 
+## Bundled Postgres version
+
+A new install runs Postgres 18. An existing database stays on the major version
+it was created on when you upgrade the chart, because one major version can't
+open a database created on another. Charts up to 1.19.0 created it on 17.
+Updates within a major version, such as 18.1 to 18.2, need nothing from you.
+
+If you set `postgres.bundled.image` yourself, use an image of the same major
+version. The upgrade refuses a different one before it changes anything.
+
+Argo CD and `helm template` render the chart without reading the cluster, so the
+chart can't see which version you have. There, if you installed chart 1.19.0 or
+older, set the version before you upgrade:
+
+```yaml
+postgres:
+  bundled:
+    image: postgres:17-alpine
+```
+
+If the Postgres pod's log says `database files are incompatible with server`,
+your data is still there. Set the image to the version that created it, such as
+`postgres:17-alpine`, sync again, then delete the Postgres pod so it starts on
+that version:
+
+```sh
+kubectl -n <namespace> delete pod -l app.kubernetes.io/component=postgres
+```
+
+The chart doesn't move a database to a new major version. If you moved the data
+yourself, record the new version, then upgrade the chart with
+`postgres.bundled.image` empty or set to that version. The Secret's name ends
+with `-postgres`:
+
+```sh
+kubectl -n <namespace> annotate secret <name> --overwrite \
+  radar-hub.skyhook.io/postgres-major=18
+```
+
 ## Self-signed certificate
 
 With `web.tls.selfSigned=true`, or whenever the web pod keeps its https listener for a Radar agent in the same cluster (`web.tls.inCluster`, a localhost `hub.publicURL`, or `localCluster`), the chart creates a Secret named `<fullname>-web-tls` (`radar-hub-web-tls` for a release named `radar-hub`; `<fullname>` is the release name if it contains `radar-hub`, else `<release>-radar-hub`, or `fullnameOverride` if set) holding a self-signed certificate for the host in `hub.publicURL`. The chart makes it once and reuses that Secret on every upgrade, so the certificate stays the same and clusters that trust it keep working. The chart marks the Secret `helm.sh/resource-policy: keep`, so `helm uninstall` leaves it in place. To replace it, delete the Secret and restart the web pods, then run `helm upgrade`:

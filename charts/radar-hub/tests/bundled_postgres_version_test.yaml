@@ -1,0 +1,123 @@
+# One Postgres major version can't open a database created on another, so an
+# upgrade must never change the major version under an existing database.
+suite: bundled Postgres version
+templates:
+  - templates/postgres-bundled.yaml
+release:
+  name: r
+  namespace: ns
+values:
+  - values/required-base.yaml
+tests:
+  - it: runs 18 on a new install and records it
+    template: templates/postgres-bundled.yaml
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "postgres:18-alpine"}
+        documentSelector: &sts {path: kind, value: StatefulSet}
+      - equal: {path: 'metadata.annotations["radar-hub.skyhook.io/postgres-major"]', value: "18"}
+        documentSelector: &secret {path: kind, value: Secret}
+
+  # Charts up to 1.19.0 recorded nothing.
+  - it: keeps an older chart's database on 17 and records it
+    template: templates/postgres-bundled.yaml
+    kubernetesProvider: &running17
+      scheme: &scheme
+        v1/Secret: {gvr: {version: v1, resource: secrets}, namespaced: true}
+        apps/v1/StatefulSet: {gvr: {group: apps, version: v1, resource: statefulsets}, namespaced: true}
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: r-radar-hub-postgres, namespace: ns}
+          data: {password: cHc=}
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata: {name: r-radar-hub-postgres, namespace: ns}
+          spec: {template: {spec: {containers: [{name: postgres, image: "postgres:17-alpine"}]}}, volumeClaimTemplates: [{metadata: {name: data}, spec: {resources: {requests: {storage: 10Gi}}}}]}
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "postgres:17-alpine"}
+        documentSelector: *sts
+      - equal: {path: 'metadata.annotations["radar-hub.skyhook.io/postgres-major"]', value: "17"}
+        documentSelector: *secret
+
+  - it: refuses 18 on a database created on 17
+    template: templates/postgres-bundled.yaml
+    set: {postgres.bundled.image: "postgres:18-alpine"}
+    kubernetesProvider: *running17
+    asserts:
+      - failedTemplate: {errorPattern: "created on Postgres 17 and Postgres 18 can't open it"}
+
+  - it: takes a mirrored image of the same major version
+    template: templates/postgres-bundled.yaml
+    set: {postgres.bundled.image: "registry.example:5000/db/postgres:17.6-alpine@sha256:abc"}
+    kubernetesProvider: *running17
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "registry.example:5000/db/postgres:17.6-alpine@sha256:abc"}
+        documentSelector: *sts
+
+  - it: takes an image whose tag names no version and keeps the record
+    template: templates/postgres-bundled.yaml
+    set: {postgres.bundled.image: "registry.example:5000/postgres"}
+    kubernetesProvider: *running17
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "registry.example:5000/postgres"}
+        documentSelector: *sts
+      - equal: {path: 'metadata.annotations["radar-hub.skyhook.io/postgres-major"]', value: "17"}
+        documentSelector: *secret
+
+  # Uninstalling keeps the disk and the Secret, so a reinstall opens the old data.
+  - it: reinstalls on the version the kept Secret records
+    template: templates/postgres-bundled.yaml
+    kubernetesProvider:
+      scheme: *scheme
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: r-radar-hub-postgres, namespace: ns, annotations: {radar-hub.skyhook.io/postgres-major: "17"}}
+          data: {password: cHc=}
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "postgres:17-alpine"}
+        documentSelector: *sts
+
+  - it: reinstalls on 17 when the kept Secret is from an older chart
+    template: templates/postgres-bundled.yaml
+    kubernetesProvider:
+      scheme: *scheme
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: r-radar-hub-postgres, namespace: ns}
+          data: {password: cHc=}
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "postgres:17-alpine"}
+        documentSelector: *sts
+
+  # The record wins over the StatefulSet: the user moved the data by hand.
+  - it: follows a changed record
+    template: templates/postgres-bundled.yaml
+    kubernetesProvider:
+      scheme: *scheme
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: r-radar-hub-postgres, namespace: ns, annotations: {radar-hub.skyhook.io/postgres-major: "18"}}
+          data: {password: cHc=}
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata: {name: r-radar-hub-postgres, namespace: ns}
+          spec: {template: {spec: {containers: [{name: postgres, image: "postgres:17-alpine"}]}}, volumeClaimTemplates: [{metadata: {name: data}, spec: {resources: {requests: {storage: 10Gi}}}}]}
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "postgres:18-alpine"}
+        documentSelector: *sts
+
+  - it: stays on the running version when the Secret was deleted
+    template: templates/postgres-bundled.yaml
+    kubernetesProvider:
+      scheme: *scheme
+      objects:
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata: {name: r-radar-hub-postgres, namespace: ns}
+          spec: {template: {spec: {containers: [{name: postgres, image: "postgres:17-alpine"}]}}, volumeClaimTemplates: [{metadata: {name: data}, spec: {resources: {requests: {storage: 10Gi}}}}]}
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "postgres:17-alpine"}
+        documentSelector: *sts

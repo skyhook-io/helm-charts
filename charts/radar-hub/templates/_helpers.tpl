@@ -128,6 +128,56 @@ that is the claim's own size, not the value.
 {{- end }}
 
 {{/*
+The major version in a Postgres image's tag, "17" for postgres:17.2-alpine.
+Empty when the tag doesn't say.
+*/}}
+{{- define "radar-hub.postgresMajor" -}}
+{{- $tag := regexReplaceAll "@.*$" . "" | regexFind ":[^:/]+$" | trimPrefix ":" -}}
+{{- regexFind "^[0-9]{2}([.-]|$)" $tag | trimSuffix "." | trimSuffix "-" -}}
+{{- end }}
+
+{{/*
+The major version the bundled database was created on. Empty on a new install,
+and when it can't be told. The Secret records it because the Secret stays with
+the disk after an uninstall. Charts up to 1.19.0 didn't record it, so there it
+comes from the running StatefulSet.
+*/}}
+{{- define "radar-hub.bundledPostgresCreatedMajor" -}}
+{{- $name := include "radar-hub.bundledPostgresName" . -}}
+{{- $secret := lookup "v1" "Secret" .Release.Namespace $name -}}
+{{- $major := dig "metadata" "annotations" "radar-hub.skyhook.io/postgres-major" "" $secret -}}
+{{- if not $major -}}
+  {{- with lookup "apps/v1" "StatefulSet" .Release.Namespace $name -}}
+    {{- $major = include "radar-hub.postgresMajor" (index .spec.template.spec.containers 0).image -}}
+  {{- end -}}
+{{- end -}}
+{{- $major -}}
+{{- end }}
+
+{{/*
+The bundled Postgres image. One major version can't open a database created on
+another, so an existing database stays on its own unless the user moved it.
+*/}}
+{{- define "radar-hub.bundledPostgresImage" -}}
+{{- $image := .Values.postgres.bundled.image -}}
+{{- $created := include "radar-hub.bundledPostgresCreatedMajor" . -}}
+{{- if $image -}}
+  {{- $major := include "radar-hub.postgresMajor" $image -}}
+  {{- if and $created $major (ne $created $major) -}}
+    {{- fail (printf "postgres.bundled.image is %q, but this database was created on Postgres %s and Postgres %s can't open it. Nothing was changed. To stay on %s, leave postgres.bundled.image empty or set an image of Postgres %s. To move to %s, see \"Bundled Postgres version\" in the chart README." $image $created $major $created $created $major) -}}
+  {{- end -}}
+  {{- $image -}}
+{{- else if $created -}}
+  {{- printf "postgres:%s-alpine" $created -}}
+{{- else if lookup "v1" "Secret" .Release.Namespace (include "radar-hub.bundledPostgresName" .) -}}
+  {{- /* Uninstalled while on a chart up to 1.19.0, which ran 17. */ -}}
+  postgres:17-alpine
+{{- else -}}
+  postgres:18-alpine
+{{- end -}}
+{{- end }}
+
+{{/*
 Postgres DSN source resolution. Returns the secretName + key the hub
 Deployment (main container + migrate initContainer) pulls HUB_DB_DSN from.
 Kept in one place so both stay in sync.

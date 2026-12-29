@@ -14,6 +14,7 @@ NOT rotate the DB; delete the PVC to reset.
 */}}
 {{- $name := include "radar-hub.bundledPostgresName" . }}
 {{- $auth := .Values.postgres.bundled.auth }}
+{{- $image := include "radar-hub.bundledPostgresImage" . }}
 {{- $pw := $auth.password }}
 {{- if not $pw }}
   {{- $existing := lookup "v1" "Secret" .Release.Namespace $name }}
@@ -44,6 +45,10 @@ metadata:
     # with no obvious cause). To fully reset the eval DB, delete the PVC AND this
     # Secret.
     helm.sh/resource-policy: keep
+    {{- with include "radar-hub.postgresMajor" $image | default (include "radar-hub.bundledPostgresCreatedMajor" .) }}
+    # The version that can open this database. See radar-hub.bundledPostgresImage.
+    radar-hub.skyhook.io/postgres-major: {{ . | quote }}
+    {{- end }}
   labels:
     {{- include "radar-hub.labels" . | nindent 4 }}
     app.kubernetes.io/component: postgres
@@ -140,7 +145,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: postgres
-          image: {{ .Values.postgres.bundled.image | quote }}
+          image: {{ $image | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true
