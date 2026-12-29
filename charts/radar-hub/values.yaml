@@ -397,6 +397,18 @@ hub:
   # Requires radar-hub 1.19.0 or later. The chart refuses an older image.hub.tag.
   aiTranscriptRetentionDays: 0
 
+  # Days of timeline history (Kubernetes events and resource changes) to keep in
+  # the hub's database. 0 = off: the timeline then shows only what each
+  # cluster's Radar still has, by default its last 10,000 events, until it
+  # restarts.
+  #
+  # Plan about 1.5 GB for every million events. A cluster often has tens of
+  # thousands of events a day, and a busy one over a million. With the bundled
+  # database the oldest events go early if the timeline reaches 70% of the disk
+  # (postgres.bundled.persistence.size). With an external database, only the
+  # days limit it.
+  timelineRetentionDays: 0
+
   # -------------------------------------------------------------------------
   # Air-gapped installs: no outbound connections at all
   # -------------------------------------------------------------------------

@@ -988,6 +988,28 @@ What the policies don't cover:
 A pod's own node can always connect to it, so health checks keep working,
 except under Istio ambient as above.
 
+## Timeline history
+
+By default the hub's timeline shows what each cluster's Radar still has: its
+last 10,000 events, until that Radar restarts. Set the number of days to keep
+them in the hub's database instead:
+
+```yaml
+hub:
+  timelineRetentionDays: 7
+postgres:
+  bundled:
+    persistence:
+      size: 50Gi
+```
+
+Plan about 1.5 GB for every million events. A cluster often has tens of
+thousands of events a day, and a busy one can have over a million.
+
+With the bundled database, the timeline uses up to 70% of the disk. If it gets
+there before the days are up, the oldest events are deleted first. With your own
+database, only the number of days limits it, so watch its free space.
+
 ## Grow the bundled database disk
 
 Raise `postgres.bundled.persistence.size` and run `helm upgrade`. The database
@@ -995,7 +1017,8 @@ keeps running, and the new size can take a few minutes to show. You need a
 storage class with `allowVolumeExpansion: true`. A disk can't shrink.
 
 If the upgrade fails because the storage can't be resized, set the size back to
-what it was and upgrade again.
+what it was and upgrade again. The hub uses this value to know how much history
+fits.
 
 After the disk has grown, `helm rollback` to a revision with a smaller size
 fails. Run `helm upgrade` with the earlier values instead, but keep the current
