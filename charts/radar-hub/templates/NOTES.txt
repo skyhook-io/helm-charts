@@ -93,6 +93,11 @@ Postgres source:
       kubectl -n {{ .Release.Namespace }} patch pvc {{ include "radar-hub.bundledPostgresClaimName" . }} \
         -p '{"spec":{"resources":{"requests":{"storage":"{{ .Values.postgres.bundled.persistence.size }}"}}}}'
   {{- end }}
+  {{- $major := include "radar-hub.postgresMajor" (include "radar-hub.bundledPostgresImage" .) }}
+  {{- if and $major (lt (int $major) 18) }}
+  This database runs Postgres {{ $major }}. New installs run 18. See "Bundled Postgres version" in the
+    chart README.
+  {{- end }}
   {{- if not .Values.postgres.bundled.auth.password }}
   WARNING: GitOps (Argo/Flux): the bundled password is auto-generated and persisted via a cluster
     lookup, which does NOT work when the release is rendered without cluster access — each

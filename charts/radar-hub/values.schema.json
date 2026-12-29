@@ -113,8 +113,7 @@
               "type": "boolean"
             },
             "image": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "auth": {
               "type": "object",
