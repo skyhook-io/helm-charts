@@ -27,6 +27,7 @@ tests:
       - values/required-base.yaml
     set:
       hub.aiTranscriptRetentionDays: 30
+      image.hub.tag: "1.19.0"
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -40,5 +41,46 @@ tests:
       - values/required-base.yaml
     set:
       hub.aiTranscriptRetentionDays: -1
+      image.hub.tag: "1.19.0"
     asserts:
       - failedTemplate: {}
+
+  - it: refuses a pinned older hub image
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.aiTranscriptRetentionDays: 30
+      image.hub.tag: "1.18.2"
+    asserts:
+      - failedTemplate:
+          errorMessage: hub.aiTranscriptRetentionDays needs radar-hub 1.19.0 or later; image.hub.tag resolves to "1.18.2". An older Hub ignores it and keeps every investigation.
+
+  - it: refuses a 1.19.0 pre-release that is not this chart's appVersion
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.aiTranscriptRetentionDays: 30
+      image.hub.tag: "1.19.0-rc.1"
+    asserts:
+      - failedTemplate: {}
+
+  - it: accepts a hub tag it cannot check
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.aiTranscriptRetentionDays: 30
+      image.hub.tag: main-abc123
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: does not check the image when retention is off
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      image.hub.tag: "1.18.2"
+    asserts:
+      - notFailedTemplate: {}
