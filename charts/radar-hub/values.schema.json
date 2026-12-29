@@ -246,6 +246,11 @@
           "type": "integer",
           "minimum": 0
         },
+        "timelineRetentionDays": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Days of timeline history to keep in the hub's database. 0 turns history off."
+        },
         "replicas": {
           "type": "integer",
           "minimum": 1
