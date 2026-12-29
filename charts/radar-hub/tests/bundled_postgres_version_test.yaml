@@ -91,6 +91,50 @@ tests:
       - equal: {path: "spec.template.spec.containers[0].image", value: "postgres:17-alpine"}
         documentSelector: *sts
 
+  - it: refuses 18 when the kept disk and Secret are from an older chart
+    template: templates/postgres-bundled.yaml
+    set: {postgres.bundled.image: "postgres:18-alpine"}
+    kubernetesProvider: &kept
+      scheme:
+        v1/Secret: {gvr: {version: v1, resource: secrets}, namespaced: true}
+        v1/PersistentVolumeClaim: {gvr: {version: v1, resource: persistentvolumeclaims}, namespaced: true}
+        apps/v1/StatefulSet: {gvr: {group: apps, version: v1, resource: statefulsets}, namespaced: true}
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: r-radar-hub-postgres, namespace: ns}
+          data: {password: cHc=}
+        - apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata: {name: data-r-radar-hub-postgres-0, namespace: ns}
+          spec: {resources: {requests: {storage: 10Gi}}}
+    asserts:
+      - failedTemplate: {errorPattern: "has no recorded version"}
+
+  - it: takes a 17 image on an older chart's kept disk and records it
+    template: templates/postgres-bundled.yaml
+    set: {postgres.bundled.image: "postgres:17.6-alpine"}
+    kubernetesProvider: *kept
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "postgres:17.6-alpine"}
+        documentSelector: *sts
+      - equal: {path: 'metadata.annotations["radar-hub.skyhook.io/postgres-major"]', value: "17"}
+        documentSelector: *secret
+
+  - it: takes 18 when the older chart's disk was deleted
+    template: templates/postgres-bundled.yaml
+    set: {postgres.bundled.image: "postgres:18-alpine"}
+    kubernetesProvider:
+      scheme: *scheme
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: r-radar-hub-postgres, namespace: ns}
+          data: {password: cHc=}
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "postgres:18-alpine"}
+        documentSelector: *sts
+
   # The record wins over the StatefulSet: the user moved the data by hand.
   - it: follows a changed record
     template: templates/postgres-bundled.yaml
