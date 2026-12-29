@@ -230,8 +230,8 @@ The hub logs license verification at boot. Look for:
   "license verified": the license is in use.
   "license expired": most licenses keep the hub working for 30 more days. After
     that the hub stops or refuses new sign-ins, depending on the license. A Free
-    license the hub renews itself has no extra days: if the hub can't reach
-    Radar Cloud for 7 days, the license expires and the hub stops.
+    license has no extra days: the hub stops when it expires. If the hub renews
+    it itself, that happens after 7 days without reaching Radar Cloud.
   "no license configured": activate as described above.
   "license is invalid": the signature or contents don't check out. Check the key
     you pasted.
@@ -251,17 +251,13 @@ Nothing else is interrupted either way.
 WHICH LICENSE WINS
 ------------------
 A hub that is NOT air-gapped can hold two licenses: the one in your values file
-and the one it got from Radar Cloud.
-
-If the hub was activated with an emailed code, a license in your values file
-wins while it is valid. Once that one expires, the hub normally uses the one it
-renews itself. If the one in your values file also came from an emailed code,
-the later expiry wins.
-
-If your values file holds a license that the hub renews from Radar Cloud, the
-later expiry wins. On the same expiry, the fetched one wins if it is the same
-license with different terms, because that is what a mid-period change looks
-like.
+and one it got from Radar Cloud. Which one wins depends on how the hub got the
+second one:
+  - With an emailed code: the one in your values file wins while it is valid.
+    Once that one expires, the hub normally uses the one from the emailed code.
+  - By renewing the one in your values file: the later expiry wins. On the same
+    expiry, the renewed one wins if it is the same license with different terms,
+    because that is what a mid-period change looks like.
 
 This is the one place your values file is not the last word. It is deliberate:
 without it, every restart would hand back capacity you had already paid for.
