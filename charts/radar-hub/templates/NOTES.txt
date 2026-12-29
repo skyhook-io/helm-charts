@@ -229,9 +229,10 @@ shows a license-required screen. To activate, do one of these:
 The hub logs license verification at boot. Look for:
   "license verified": the license is in use.
   "license expired": most licenses keep the hub working for 30 more days. After
-    that the hub stops or refuses new sign-ins, depending on the license. A Free
-    license has no extra days: the hub stops when it expires. If the hub renews
-    it itself, that happens after 7 days without reaching Radar Cloud.
+    that the hub stops or refuses new sign-ins, depending on the license. Two
+    kinds have no extra days, so the hub stops as soon as they expire: Free, and
+    Enterprise billed per vCPU through a cloud marketplace. If the hub renews
+    one of these itself, it expires after 7 days without reaching Radar Cloud.
   "no license configured": activate as described above.
   "license is invalid": the signature or contents don't check out. Check the key
     you pasted.

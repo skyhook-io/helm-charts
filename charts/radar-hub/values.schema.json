@@ -242,6 +242,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "aiTranscriptRetentionDays": {
+          "type": "integer",
+          "minimum": 0
+        },
         "replicas": {
           "type": "integer",
           "minimum": 1

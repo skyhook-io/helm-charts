@@ -393,6 +393,11 @@ hub:
   # Display name + retention.
   orgName: "Default"
   auditRetentionDays: 365
+  # Days a finished AI investigation is kept after its last question or answer. A daily
+  # sweep then deletes it with its transcript. 0 keeps investigations until
+  # someone clears them.
+  # Requires radar-hub 1.19.0 or later. The chart refuses an older image.hub.tag.
+  aiTranscriptRetentionDays: 0
 
   # -------------------------------------------------------------------------
   # Air-gapped installs: no outbound connections at all

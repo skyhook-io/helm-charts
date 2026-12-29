@@ -1,0 +1,86 @@
+# hub.aiTranscriptRetentionDays -> RADAR_HUB_AI_TRANSCRIPT_RETENTION_DAYS.
+#
+# Cross-repo contract: the env NAME asserted literally below is what
+# radar-hub's internal/config reads. A rename on either side renders fine but
+# silently leaves the Hub keeping investigations forever.
+suite: hub deployment AI transcript retention env
+templates:
+  - templates/deployment-hub.yaml
+  - templates/secret.yaml
+tests:
+  # Upgrade safety: an install that sets nothing renders no env, so the Hub
+  # keeps investigations until someone clears them, as before.
+  - it: emits no retention env when untouched
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_AI_TRANSCRIPT_RETENTION_DAYS
+          any: true
+
+  - it: passes a set retention to the Hub
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.aiTranscriptRetentionDays: 30
+      image.hub.tag: "1.19.0"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RADAR_HUB_AI_TRANSCRIPT_RETENTION_DAYS
+            value: "30"
+
+  - it: rejects a negative retention
+    template: templates/deployment-hub.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.aiTranscriptRetentionDays: -1
+      image.hub.tag: "1.19.0"
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses a pinned older hub image
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.aiTranscriptRetentionDays: 30
+      image.hub.tag: "1.18.2"
+    asserts:
+      - failedTemplate:
+          errorMessage: hub.aiTranscriptRetentionDays needs radar-hub 1.19.0 or later; image.hub.tag resolves to "1.18.2". An older Hub ignores it and keeps every investigation.
+
+  - it: refuses a 1.19.0 pre-release that is not this chart's appVersion
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.aiTranscriptRetentionDays: 30
+      image.hub.tag: "1.19.0-rc.1"
+    asserts:
+      - failedTemplate: {}
+
+  - it: accepts a hub tag it cannot check
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      hub.aiTranscriptRetentionDays: 30
+      image.hub.tag: main-abc123
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: does not check the image when retention is off
+    template: templates/secret.yaml
+    values:
+      - values/required-base.yaml
+    set:
+      image.hub.tag: "1.18.2"
+    asserts:
+      - notFailedTemplate: {}
