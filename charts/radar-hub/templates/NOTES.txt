@@ -228,10 +228,10 @@ shows a license-required screen. To activate, do one of these:
 
 The hub logs license verification at boot. Look for:
   "license verified": the license is in use.
-  "license expired": most licenses keep the hub working for 30 more days, and
-    then it stops. A Free license the hub renews itself has no extra days: if
-    the hub can't reach Radar Cloud for 7 days, the license expires and the hub
-    stops.
+  "license expired": most licenses keep the hub working for 30 more days. After
+    that the hub stops or refuses new sign-ins, depending on the license. A Free
+    license the hub renews itself has no extra days: if the hub can't reach
+    Radar Cloud for 7 days, the license expires and the hub stops.
   "no license configured": activate as described above.
   "license is invalid": the signature or contents don't check out. Check the key
     you pasted.
@@ -255,7 +255,8 @@ and the one it got from Radar Cloud.
 
 If the hub was activated with an emailed code, a license in your values file
 wins while it is valid. Once that one expires, the hub normally uses the one it
-renews itself.
+renews itself. If the one in your values file also came from an emailed code,
+the later expiry wins.
 
 If your values file holds a license that the hub renews from Radar Cloud, the
 later expiry wins. On the same expiry, the fetched one wins if it is the same
