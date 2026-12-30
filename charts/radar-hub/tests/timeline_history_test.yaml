@@ -62,3 +62,22 @@ tests:
     set: {hub.timelineRetentionDays: -1}
     asserts:
       - failedTemplate: {}
+
+  - it: refuses a pinned older hub image
+    template: templates/secret.yaml
+    set: {hub.timelineRetentionDays: 7, image.hub.tag: "1.19.0"}
+    asserts:
+      - failedTemplate:
+          errorMessage: hub.timelineRetentionDays needs radar-hub 1.20.0 or later; image.hub.tag resolves to "1.19.0". An older Hub doesn't stop the timeline from filling the database disk.
+
+  - it: accepts a hub tag it cannot check
+    template: templates/secret.yaml
+    set: {hub.timelineRetentionDays: 7, image.hub.tag: main-abc123}
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: does not check the image when history is off
+    template: templates/secret.yaml
+    set: {image.hub.tag: "1.19.0"}
+    asserts:
+      - notFailedTemplate: {}
