@@ -1,0 +1,69 @@
+# The bundled database disk: the chart owns the claim so `helm upgrade` can grow
+# it, and leaves disks made by charts up to 1.19.0 as they are.
+suite: bundled database disk
+templates:
+  - templates/postgres-bundled.yaml
+release:
+  name: r
+  namespace: ns
+values:
+  - values/required-base.yaml
+tests:
+  - it: creates the disk under the name the StatefulSet looks for, and keeps it when it is no longer rendered
+    template: templates/postgres-bundled.yaml
+    set: {postgres.bundled.persistence.size: 50Gi}
+    documentSelector: {path: kind, value: PersistentVolumeClaim}
+    asserts:
+      - equal: {path: metadata.name, value: data-r-radar-hub-postgres-0}
+      - equal: {path: spec.resources.requests.storage, value: 50Gi}
+      - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
+      - equal: {path: 'metadata.annotations["argocd.argoproj.io/sync-options"]', value: Prune=false}
+      - equal: {path: 'metadata.annotations["kustomize.toolkit.fluxcd.io/prune"]', value: disabled}
+
+  # The disk grows through the claim. The StatefulSet must not change, or
+  # Kubernetes refuses the upgrade.
+  - it: grows its own disk without touching the StatefulSet
+    template: templates/postgres-bundled.yaml
+    set: {postgres.bundled.persistence.size: 80Gi}
+    kubernetesProvider: &own
+      scheme:
+        v1/PersistentVolumeClaim: {gvr: {version: v1, resource: persistentvolumeclaims}, namespaced: true}
+        v1/Secret: {gvr: {version: v1, resource: secrets}, namespaced: true}
+        apps/v1/StatefulSet: {gvr: {group: apps, version: v1, resource: statefulsets}, namespaced: true}
+      objects:
+        - apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata: {name: data-r-radar-hub-postgres-0, namespace: ns, annotations: {meta.helm.sh/release-name: r}}
+          spec: {resources: {requests: {storage: 50Gi}}}
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata: {name: r-radar-hub-postgres, namespace: ns}
+          spec: {template: {spec: {containers: [{name: postgres, image: "postgres:17-alpine"}]}}, volumeClaimTemplates: [{metadata: {name: data}, spec: {resources: {requests: {storage: 10Gi}}}}]}
+    asserts:
+      - equal: {path: spec.resources.requests.storage, value: 80Gi}
+        documentSelector: {path: kind, value: PersistentVolumeClaim}
+      - equal: {path: "spec.volumeClaimTemplates[0].spec.resources.requests.storage", value: 10Gi}
+        documentSelector: {path: kind, value: StatefulSet}
+
+  # Charts up to 1.19.0: the StatefulSet made the claim, so no release owns it.
+  - it: leaves an older chart's disk and StatefulSet as they are
+    template: templates/postgres-bundled.yaml
+    set: {postgres.bundled.persistence.size: 80Gi}
+    kubernetesProvider: &old
+      scheme:
+        v1/PersistentVolumeClaim: {gvr: {version: v1, resource: persistentvolumeclaims}, namespaced: true}
+        v1/Secret: {gvr: {version: v1, resource: secrets}, namespaced: true}
+        apps/v1/StatefulSet: {gvr: {group: apps, version: v1, resource: statefulsets}, namespaced: true}
+      objects:
+        - apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata: {name: data-r-radar-hub-postgres-0, namespace: ns}
+          spec: {resources: {requests: {storage: 20Gi}}}
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata: {name: r-radar-hub-postgres, namespace: ns}
+          spec: {template: {spec: {containers: [{name: postgres, image: "postgres:17-alpine"}]}}, volumeClaimTemplates: [{metadata: {name: data}, spec: {resources: {requests: {storage: 20Gi}}}}]}
+    asserts:
+      - hasDocuments: {count: 3}
+      - equal: {path: "spec.volumeClaimTemplates[0].spec.resources.requests.storage", value: 20Gi}
+        documentSelector: {path: kind, value: StatefulSet}

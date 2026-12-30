@@ -14,6 +14,7 @@ NOT rotate the DB; delete the PVC to reset.
 */}}
 {{- $name := include "radar-hub.bundledPostgresName" . }}
 {{- $auth := .Values.postgres.bundled.auth }}
+{{- $image := include "radar-hub.bundledPostgresImage" . }}
 {{- $pw := $auth.password }}
 {{- if not $pw }}
   {{- $existing := lookup "v1" "Secret" .Release.Namespace $name }}
@@ -44,6 +45,10 @@ metadata:
     # with no obvious cause). To fully reset the eval DB, delete the PVC AND this
     # Secret.
     helm.sh/resource-policy: keep
+    {{- with include "radar-hub.postgresMajor" $image | default (include "radar-hub.bundledPostgresCreatedMajor" .) }}
+    # The version that can open this database. See radar-hub.bundledPostgresImage.
+    radar-hub.skyhook.io/postgres-major: {{ . | quote }}
+    {{- end }}
   labels:
     {{- include "radar-hub.labels" . | nindent 4 }}
     app.kubernetes.io/component: postgres
@@ -69,6 +74,36 @@ spec:
     - name: postgres
       port: 5432
       targetPort: postgres
+{{- $claim := include "radar-hub.bundledPostgresClaimName" . }}
+{{- $existingClaim := lookup "v1" "PersistentVolumeClaim" .Release.Namespace $claim }}
+{{- if include "radar-hub.bundledPostgresOwnsClaim" (dict "root" . "claim" $existingClaim) }}
+---
+# The database disk. It has the name the StatefulSet expects its claim to have,
+# so the StatefulSet uses this one instead of making its own. A chart-owned
+# claim can grow on `helm upgrade`; a StatefulSet's volumeClaimTemplates can't
+# change after install.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claim }}
+  annotations:
+    # Uninstalling the chart or turning the bundled database off keeps the data.
+    # Argo CD and Flux's Kustomization each need their own marker for that.
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false
+    kustomize.toolkit.fluxcd.io/prune: disabled
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.postgres.bundled.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.postgres.bundled.persistence.size | quote }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -110,7 +145,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: postgres
-          image: {{ .Values.postgres.bundled.image | quote }}
+          image: {{ $image | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true
@@ -149,6 +184,13 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data
+  {{- /* Kubernetes refuses any change here after install, so this repeats what
+         the running StatefulSet has. On a new install the size below is never
+         used: the claim above already exists. */}}
+  {{- $templateSize := "10Gi" }}
+  {{- with lookup "apps/v1" "StatefulSet" .Release.Namespace $name }}
+  {{- $templateSize = (index .spec.volumeClaimTemplates 0).spec.resources.requests.storage }}
+  {{- end }}
   volumeClaimTemplates:
     - metadata:
         name: data
@@ -159,5 +201,5 @@ spec:
         {{- end }}
         resources:
           requests:
-            storage: {{ .Values.postgres.bundled.persistence.size | quote }}
+            storage: {{ $templateSize | quote }}
 {{- end }}

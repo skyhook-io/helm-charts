@@ -50,7 +50,7 @@ spec:
         # StatefulSet comes up. Only present in bundled mode — an external DB is
         # assumed already reachable.
         - name: wait-for-db
-          image: {{ .Values.postgres.bundled.image | quote }}
+          image: {{ include "radar-hub.bundledPostgresImage" . | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true
@@ -201,6 +201,18 @@ spec:
             {{- with .Values.hub.aiTranscriptRetentionDays }}
             - name: RADAR_HUB_AI_TRANSCRIPT_RETENTION_DAYS
               value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.hub.timelineRetentionDays }}
+            - name: HUB_TIMELINE_BACKEND
+              value: "postgres"
+            - name: HUB_TIMELINE_RETENTION_MINUTES
+              value: {{ mul .Values.hub.timelineRetentionDays 1440 | quote }}
+            {{- if .Values.postgres.bundled.enabled }}
+            {{- /* The hub deletes the oldest events before they fill this
+                   disk. An external database's disk isn't known here. */}}
+            - name: HUB_TIMELINE_DB_VOLUME_SIZE
+              value: {{ include "radar-hub.bundledPostgresDiskSize" . | quote }}
+            {{- end }}
             {{- end }}
             - name: RADAR_HUB_BRAND_NAME
               value: {{ .Values.branding.brandName | quote }}

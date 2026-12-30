@@ -1,0 +1,83 @@
+# Timeline history kept in the hub's database.
+#
+# Cross-repo contract: HUB_TIMELINE_BACKEND, HUB_TIMELINE_RETENTION_MINUTES and
+# HUB_TIMELINE_DB_VOLUME_SIZE are what the hub reads. A rename on either side
+# renders fine but silently leaves history off or unlimited.
+suite: timeline history
+templates:
+  - templates/deployment-hub.yaml
+  - templates/postgres-bundled.yaml
+  - templates/secret.yaml
+release:
+  name: r
+  namespace: ns
+values:
+  - values/required-base.yaml
+tests:
+  - it: keeps no history unless asked
+    template: templates/deployment-hub.yaml
+    asserts:
+      - notContains: {path: "spec.template.spec.containers[0].env", content: {name: HUB_TIMELINE_BACKEND}, any: true}
+      - notContains: {path: "spec.template.spec.containers[0].env", content: {name: HUB_TIMELINE_DB_VOLUME_SIZE}, any: true}
+
+  - it: keeps history for the days set, within the bundled disk
+    template: templates/deployment-hub.yaml
+    set: {hub.timelineRetentionDays: 7, postgres.bundled.persistence.size: 50Gi}
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].env", content: {name: HUB_TIMELINE_BACKEND, value: "postgres"}}
+      - contains: {path: "spec.template.spec.containers[0].env", content: {name: HUB_TIMELINE_RETENTION_MINUTES, value: "10080"}}
+      - contains: {path: "spec.template.spec.containers[0].env", content: {name: HUB_TIMELINE_DB_VOLUME_SIZE, value: "50Gi"}}
+
+  - it: sets no size limit on an external database
+    template: templates/deployment-hub.yaml
+    set: {hub.timelineRetentionDays: 7, postgres.bundled.enabled: false, postgres.external.existingSecret: db}
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].env", content: {name: HUB_TIMELINE_BACKEND, value: "postgres"}}
+      - notContains: {path: "spec.template.spec.containers[0].env", content: {name: HUB_TIMELINE_DB_VOLUME_SIZE}, any: true}
+
+  # Charts up to 1.19.0: the StatefulSet made the claim, so the chart does not
+  # resize it.
+  - it: tells the hub the real size of an older chart's disk
+    template: templates/deployment-hub.yaml
+    set: {hub.timelineRetentionDays: 7, postgres.bundled.persistence.size: 80Gi}
+    kubernetesProvider:
+      scheme:
+        v1/PersistentVolumeClaim: {gvr: {version: v1, resource: persistentvolumeclaims}, namespaced: true}
+        v1/Secret: {gvr: {version: v1, resource: secrets}, namespaced: true}
+        apps/v1/StatefulSet: {gvr: {group: apps, version: v1, resource: statefulsets}, namespaced: true}
+      objects:
+        - apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata: {name: data-r-radar-hub-postgres-0, namespace: ns}
+          spec: {resources: {requests: {storage: 20Gi}}}
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata: {name: r-radar-hub-postgres, namespace: ns}
+          spec: {template: {spec: {containers: [{name: postgres, image: "postgres:17-alpine"}]}}, volumeClaimTemplates: [{metadata: {name: data}, spec: {resources: {requests: {storage: 20Gi}}}}]}
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].env", content: {name: HUB_TIMELINE_DB_VOLUME_SIZE, value: "20Gi"}}
+
+  - it: refuses a negative number of days
+    template: templates/deployment-hub.yaml
+    set: {hub.timelineRetentionDays: -1}
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses a pinned older hub image
+    template: templates/secret.yaml
+    set: {hub.timelineRetentionDays: 7, image.hub.tag: "1.19.0"}
+    asserts:
+      - failedTemplate:
+          errorMessage: hub.timelineRetentionDays needs radar-hub 1.20.0 or later; image.hub.tag resolves to "1.19.0". An older Hub doesn't stop the timeline from filling the database disk.
+
+  - it: accepts a hub tag it cannot check
+    template: templates/secret.yaml
+    set: {hub.timelineRetentionDays: 7, image.hub.tag: main-abc123}
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: does not check the image when history is off
+    template: templates/secret.yaml
+    set: {image.hub.tag: "1.19.0"}
+    asserts:
+      - notFailedTemplate: {}

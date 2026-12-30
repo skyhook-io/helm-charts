@@ -93,6 +93,96 @@ StatefulSet all share this name.
 {{- end }}
 
 {{/*
+The claim the bundled Postgres StatefulSet uses: Kubernetes names it
+<template name>-<StatefulSet name>-<pod number>.
+*/}}
+{{- define "radar-hub.bundledPostgresClaimName" -}}
+data-{{ include "radar-hub.bundledPostgresName" . }}-0
+{{- end }}
+
+{{/*
+"true" when this release creates the claim: it doesn't exist yet, or this
+release already owns it. A claim the StatefulSet made itself (charts up to
+1.19.0) isn't owned by any release, and Helm would refuse to install over it.
+Takes a dict: root, claim (the lookup result).
+*/}}
+{{- define "radar-hub.bundledPostgresOwnsClaim" -}}
+{{- if not .claim -}}
+true
+{{- else if eq (dig "metadata" "annotations" "meta.helm.sh/release-name" "" .claim) .root.Release.Name -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
+The size of the bundled Postgres disk. For a claim this release doesn't own,
+that is the claim's own size, not the value.
+*/}}
+{{- define "radar-hub.bundledPostgresDiskSize" -}}
+{{- $claim := lookup "v1" "PersistentVolumeClaim" .Release.Namespace (include "radar-hub.bundledPostgresClaimName" .) -}}
+{{- if include "radar-hub.bundledPostgresOwnsClaim" (dict "root" . "claim" $claim) -}}
+{{- .Values.postgres.bundled.persistence.size -}}
+{{- else -}}
+{{- $claim.spec.resources.requests.storage -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+The major version in a Postgres image's tag, "17" for postgres:17.2-alpine.
+Empty when the tag doesn't say.
+*/}}
+{{- define "radar-hub.postgresMajor" -}}
+{{- $tag := regexReplaceAll "@.*$" . "" | regexFind ":[^:/]+$" | trimPrefix ":" -}}
+{{- regexFind "^[0-9]{2}([.-]|$)" $tag | trimSuffix "." | trimSuffix "-" -}}
+{{- end }}
+
+{{/*
+The major version the bundled database was created on. Empty on a new install,
+and when it can't be told. The Secret records it because the Secret stays with
+the disk after an uninstall. Charts up to 1.19.0 didn't record it, so there it
+comes from the running StatefulSet.
+*/}}
+{{- define "radar-hub.bundledPostgresCreatedMajor" -}}
+{{- $name := include "radar-hub.bundledPostgresName" . -}}
+{{- $secret := lookup "v1" "Secret" .Release.Namespace $name -}}
+{{- $major := dig "metadata" "annotations" "radar-hub.skyhook.io/postgres-major" "" $secret -}}
+{{- if not $major -}}
+  {{- with lookup "apps/v1" "StatefulSet" .Release.Namespace $name -}}
+    {{- $major = include "radar-hub.postgresMajor" (index .spec.template.spec.containers 0).image -}}
+  {{- end -}}
+{{- end -}}
+{{- $major -}}
+{{- end }}
+
+{{/*
+The bundled Postgres image. One major version can't open a database created on
+another, so an existing database stays on its own unless the user moved it.
+*/}}
+{{- define "radar-hub.bundledPostgresImage" -}}
+{{- $image := .Values.postgres.bundled.image -}}
+{{- $created := include "radar-hub.bundledPostgresCreatedMajor" . -}}
+{{- if $image -}}
+  {{- $major := include "radar-hub.postgresMajor" $image -}}
+  {{- if and $created $major (ne $created $major) -}}
+    {{- fail (printf "postgres.bundled.image is %q, but this database was created on Postgres %s and Postgres %s can't open it. Nothing was changed. To stay on %s, leave postgres.bundled.image empty or set an image of Postgres %s. To move to %s, see \"Bundled Postgres version\" in the chart README." $image $created $major $created $created $major) -}}
+  {{- end -}}
+  {{- $name := include "radar-hub.bundledPostgresName" . -}}
+  {{- if and (not $created) $major (ne $major "17") (lookup "v1" "Secret" .Release.Namespace $name) (lookup "v1" "PersistentVolumeClaim" .Release.Namespace (include "radar-hub.bundledPostgresClaimName" .)) (not (lookup "apps/v1" "StatefulSet" .Release.Namespace $name)) -}}
+    {{- /* Uninstalled while on a chart up to 1.19.0, which ran 17 by default. */ -}}
+    {{- fail (printf "postgres.bundled.image is %q, but the kept database disk has no recorded version. Charts up to 1.19.0 created it on Postgres 17 by default, and Postgres %s can't open that. Nothing was changed. To use version 17, leave postgres.bundled.image empty. If you know the database is on %s, record that and try again: kubectl -n %s annotate secret %s radar-hub.skyhook.io/postgres-major=%s" $image $major $major .Release.Namespace $name $major) -}}
+  {{- end -}}
+  {{- $image -}}
+{{- else if $created -}}
+  {{- printf "postgres:%s-alpine" $created -}}
+{{- else if lookup "v1" "Secret" .Release.Namespace (include "radar-hub.bundledPostgresName" .) -}}
+  {{- /* Uninstalled while on a chart up to 1.19.0, which ran 17. */ -}}
+  postgres:17-alpine
+{{- else -}}
+  postgres:18-alpine
+{{- end -}}
+{{- end }}
+
+{{/*
 Postgres DSN source resolution. Returns the secretName + key the hub
 Deployment (main container + migrate initContainer) pulls HUB_DB_DSN from.
 Kept in one place so both stay in sync.

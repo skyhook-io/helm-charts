@@ -812,6 +812,45 @@ Both are generated once and reused on every `helm upgrade`. A new cookie passwor
 
 Argo CD and `helm template` render the chart without reading the cluster, so the chart can't see the value it generated before and makes a new one on every sync. There, set the values yourself or keep them in a Secret you manage.
 
+## Bundled Postgres version
+
+A new install runs Postgres 18. An existing database stays on the major version
+it was created on when you upgrade the chart, because one major version can't
+open a database created on another. Charts up to 1.19.0 created it on 17.
+Updates within a major version, such as 18.1 to 18.2, need nothing from you.
+
+If you set `postgres.bundled.image` yourself, use an image of the same major
+version. The upgrade refuses a different one before it changes anything.
+
+Argo CD and `helm template` render the chart without reading the cluster, so the
+chart can't see which version you have. There, if you installed chart 1.19.0 or
+older, set the version before you upgrade:
+
+```yaml
+postgres:
+  bundled:
+    image: postgres:17-alpine
+```
+
+If the Postgres pod's log says `database files are incompatible with server`,
+your data is still there. Set the image to the version that created it, such as
+`postgres:17-alpine`, sync again, then delete the Postgres pod so it starts on
+that version:
+
+```sh
+kubectl -n <namespace> delete pod -l app.kubernetes.io/component=postgres
+```
+
+The chart doesn't move a database to a new major version. If you moved the data
+yourself, record the new version, then upgrade the chart with
+`postgres.bundled.image` empty or set to that version. The Secret's name ends
+with `-postgres`:
+
+```sh
+kubectl -n <namespace> annotate secret <name> --overwrite \
+  radar-hub.skyhook.io/postgres-major=18
+```
+
 ## Self-signed certificate
 
 With `web.tls.selfSigned=true`, or whenever the web pod keeps its https listener for a Radar agent in the same cluster (`web.tls.inCluster`, a localhost `hub.publicURL`, or `localCluster`), the chart creates a Secret named `<fullname>-web-tls` (`radar-hub-web-tls` for a release named `radar-hub`; `<fullname>` is the release name if it contains `radar-hub`, else `<release>-radar-hub`, or `fullnameOverride` if set) holding a self-signed certificate for the host in `hub.publicURL`. The chart makes it once and reuses that Secret on every upgrade, so the certificate stays the same and clusters that trust it keep working. The chart marks the Secret `helm.sh/resource-policy: keep`, so `helm uninstall` leaves it in place. To replace it, delete the Secret and restart the web pods, then run `helm upgrade`:
@@ -987,6 +1026,54 @@ What the policies don't cover:
 
 A pod's own node can always connect to it, so health checks keep working,
 except under Istio ambient as above.
+
+## Timeline history
+
+By default the hub's timeline shows what each cluster's Radar still has: its
+last 10,000 events, until that Radar restarts. Set the number of days to keep
+them in the hub's database instead:
+
+```yaml
+hub:
+  timelineRetentionDays: 7
+postgres:
+  bundled:
+    persistence:
+      size: 50Gi
+```
+
+Plan about 1.5 GB for every million events. A cluster often has tens of
+thousands of events a day, and a busy one can have over a million.
+
+With the bundled database, the timeline uses up to 70% of the disk. If it gets
+there before the days are up, the oldest events are deleted first. With your own
+database, only the number of days limits it, so watch its free space.
+
+## Grow the bundled database disk
+
+Raise `postgres.bundled.persistence.size` and run `helm upgrade`. The database
+keeps running, and the new size can take a few minutes to show. You need a
+storage class with `allowVolumeExpansion: true`. A disk can't shrink.
+
+If the upgrade fails because the storage can't be resized, set the size back to
+what it was and upgrade again. The hub uses this value to know how much history
+fits.
+
+After the disk has grown, `helm rollback` to a revision with a smaller size
+fails. Run `helm upgrade` with the earlier values instead, but keep the current
+disk size. Reinstalling on a kept disk also needs at least its current size.
+
+If the disk was created by chart 1.19.0 or older, grow it with kubectl, then run
+`helm upgrade` with the same size:
+
+```sh
+kubectl -n <namespace> get pvc    # the one that starts with data- and ends with -postgres-0
+kubectl -n <namespace> patch pvc <name> \
+  -p '{"spec":{"resources":{"requests":{"storage":"50Gi"}}}}'
+```
+
+Uninstalling the chart keeps the disk and its data. So does setting
+`postgres.bundled.enabled=false`.
 
 ## Values
 

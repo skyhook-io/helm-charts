@@ -75,8 +75,12 @@ postgres:
     # Default ON: a bare install stands up an eval stack. For production, set
     # this false and configure `external`.
     enabled: true
-    # Docker Official Image. Override to a hardened/mirrored image if needed.
-    image: postgres:17-alpine
+    # Empty = the Docker Official Image: postgres:18-alpine on a new install. An
+    # existing database keeps the major version it was created on. Set it to use
+    # a hardened or mirrored image of that same major version.
+    # Argo CD: charts up to 1.19.0 created the database on 17, so set
+    # postgres:17-alpine if you installed one of those.
+    image: ""
     auth:
       database: radar_hub
       username: radar_hub
@@ -86,10 +90,14 @@ postgres:
       # (Argo/Flux), set this explicitly rather than relying on generation.
       password: ""
     persistence:
+      # To grow the disk, raise this and run `helm upgrade`. The storage class
+      # must allow expansion (allowVolumeExpansion: true), and a disk can't
+      # shrink. If the disk was created by chart 1.19.0 or older, grow it with
+      # kubectl instead: see "Grow the bundled database disk" in the README.
       size: 10Gi
       storageClass: ""          # cluster default when empty
     # Eval DB defaults. Requests keep it Burstable (guaranteed schedule) instead
-    # of BestEffort. Memory limit is 512Mi, not 256Mi: postgres:17-alpine
+    # of BestEffort. Memory limit is 512Mi, not 256Mi: Postgres
     # (shared_buffers ~128Mi + WAL + connections) OOMKills under a 256Mi hard cap.
     # Override for heavier eval loads; production uses `external` anyway.
     resources:
@@ -392,6 +400,19 @@ hub:
   # someone clears them.
   # Requires radar-hub 1.19.0 or later. The chart refuses an older image.hub.tag.
   aiTranscriptRetentionDays: 0
+
+  # Days of timeline history (Kubernetes events and resource changes) to keep in
+  # the hub's database. 0 = off: the timeline then shows only what each
+  # cluster's Radar still has, by default its last 10,000 events, until it
+  # restarts.
+  #
+  # Plan about 1.5 GB for every million events. A cluster often has tens of
+  # thousands of events a day, and a busy one over a million. With the bundled
+  # database the oldest events go early if the timeline reaches 70% of the disk
+  # (postgres.bundled.persistence.size). With an external database, only the
+  # days limit it.
+  # Requires radar-hub 1.20.0 or later. The chart refuses an older image.hub.tag.
+  timelineRetentionDays: 0
 
   # -------------------------------------------------------------------------
   # Air-gapped installs: no outbound connections at all
