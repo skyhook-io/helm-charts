@@ -1153,36 +1153,95 @@ tests:
     asserts:
       - notFailedTemplate: {}
 
-  # A fixed namespace would be accepted for every cluster, so a workspace
-  # user's pod in it on the management cluster could join as that cluster.
-  - it: on NKP refuses a fixed Radar namespace
-    template: templates/secret.yaml
+  - it: on NKP installs Radar in its own namespace, reading the proxy's CA from the cluster's
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
     values:
-      - values/required-base.yaml
       - values/cluster-api-join-token-mode.yaml
       - values/cluster-api-join-nkp.yaml
     set:
       clusterAPIJoin.radar.enabled: true
-      clusterAPIJoin.radar.namespace: radar-hub-agent
+      clusterAPIJoin.radar.namespace: radar-agent
     asserts:
-      - failedTemplate:
-          errorPattern: "platform=nkp and clusterAPIJoin.radar.namespace are both set"
+      - equal:
+          path: data.namespaceFromCluster
+          value: "false"
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: '"namespace":"radar-agent"'
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: 'userTokenServer:\\n    caBundleExistingKey: ca\.crt\\n    caBundleExistingSecret: kube-oidc-proxy-server-tls\\n    caBundleExistingSecretNamespace: ''\{\{ \.Cluster\.metadata\.namespace \}\}''\\n    url: https://kube-oidc-proxy\.\{\{ \.Cluster\.metadata\.namespace \}\}\.svc:443\\n'
 
-  - it: on NKP outside token mode refuses a fixed Radar namespace too
-    template: templates/secret.yaml
+  - it: on NKP the hub accepts Radar from its own namespace only
+    template: templates/deployment-hub.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
     values:
-      - values/required-base.yaml
-      - values/cluster-api-install-radar.yaml
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.namespace: radar-agent
+      clusterAPIJoin.radar.releaseName: radar-agent
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNTS
+            value: radar-agent/radar-agent
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HUB_CLUSTER_API_JOIN_SERVICE_ACCOUNT_IN_CLUSTER_NAMESPACE
+          any: true
+
+  - it: on NKP outside token mode installs Radar in its own namespace with no proxy
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
     set:
       auth.oidc.clusterAccess: idp
-      platform: nkp
-      image.hub.tag: "1.18.2"
-      clusterAPIJoin.allNamespaces: true
-      clusterAPIJoin.namespaces: []
-      clusterAPIJoin.radar.namespace: tenant-a
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.namespace: radar-agent
+    asserts:
+      - matchRegex:
+          path: data["spec.json"]
+          pattern: '"namespace":"radar-agent"'
+      - notMatchRegex:
+          path: data["spec.json"]
+          pattern: "userTokenServer"
+
+  - it: on NKP in its own namespace a CA of your own keeps none of the proxy's Secret settings
+    template: templates/cluster-api-install-radar.yaml
+    documentIndex: 0
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.namespace: radar-agent
+      clusterAPIJoin.radar.values.auth.userTokenServer.caBundleExistingConfigMap: proxy-ca
+    asserts:
+      - notMatchRegex:
+          path: data["spec.json"]
+          pattern: "caBundleExistingSecret|caBundleExistingKey"
+
+  - it: on NKP refuses its own namespace together with the cluster's
+    template: templates/secret.yaml
+    values:
+      - values/cluster-api-join-token-mode.yaml
+      - values/cluster-api-join-nkp.yaml
+    set:
+      clusterAPIJoin.radar.enabled: true
+      clusterAPIJoin.radar.namespace: radar-agent
+      clusterAPIJoin.radar.namespaceFromCluster: true
     asserts:
       - failedTemplate:
-          errorPattern: "platform=nkp and clusterAPIJoin.radar.namespace are both set"
+          errorPattern: "clusterAPIJoin.radar.namespace and clusterAPIJoin.radar.namespaceFromCluster are both set"
 
   - it: on NKP namespaceFromCluster true changes nothing
     template: templates/cluster-api-install-radar.yaml

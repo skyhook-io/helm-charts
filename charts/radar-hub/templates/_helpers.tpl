@@ -575,12 +575,12 @@ true
 
 {{/*
 Whether Radar goes into the namespace named like each Cluster object's own:
-clusterAPIJoin.radar.namespaceFromCluster, or platform nkp. Returns "true" or
-"".
+clusterAPIJoin.radar.namespaceFromCluster, or platform nkp without
+clusterAPIJoin.radar.namespace. Returns "true" or "".
 */}}
 {{- define "radar-hub.installRadarNamespaceFromCluster" -}}
 {{- $ir := (.Values.clusterAPIJoin | default dict).radar | default dict -}}
-{{- if or (eq (include "radar-hub.platform" .) "nkp") (eq (toString $ir.namespaceFromCluster) "true") -}}
+{{- if or (and (eq (include "radar-hub.platform" .) "nkp") (not $ir.namespace)) (eq (toString $ir.namespaceFromCluster) "true") -}}
 true
 {{- end -}}
 {{- end }}
@@ -735,12 +735,9 @@ Called from radar-hub.clusterAPIJoinValidate.
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9._/]*[a-z0-9])?$" ($chart.name | default "" | toString)) -}}
 {{- fail (printf "%s.chart.name is %q - give the Radar chart's name in that repository, e.g. radar" $prefix ($chart.name | default "" | toString)) -}}
 {{- end -}}
-{{- /* A fixed namespace would put <namespace>/<name> in the global list,
-       accepted for every cluster: a workspace user who can run pods in that
-       namespace on the management cluster could join as it. */ -}}
 {{- if eq (include "radar-hub.platform" .) "nkp" -}}
-{{- if $ir.namespace -}}
-{{- fail (printf "platform=nkp and %s.namespace are both set: on NKP Radar is installed in each Cluster's namespace, where that cluster's kube-oidc-proxy runs. Remove %s.namespace" $prefix $prefix) -}}
+{{- if and $ir.namespace (eq (toString $ir.namespaceFromCluster) "true") -}}
+{{- fail (printf "%s.namespace and %s.namespaceFromCluster are both set. Keep namespace to install Radar in its own namespace, or namespaceFromCluster to install it in each cluster's workspace namespace" $prefix $prefix) -}}
 {{- end -}}
 {{- if include "radar-hub.nkpTokenMode" . -}}
 {{- $userURL := (((($ir.values | default dict).auth | default dict).userTokenServer | default dict).url | default "" | toString) -}}
