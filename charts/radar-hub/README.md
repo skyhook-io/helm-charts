@@ -624,6 +624,11 @@ themselves, and what they can do there follows their NKP access. Leave
 `clusterAPIJoin.tokenAudience` empty; the chart refuses it next to
 `platform: nkp`. The other token-mode requirements above apply.
 
+The hub can run in any namespace. Its own Dex client
+(`clients.dex.mesosphere.io`) has to be in `kommander`, because NKP's Dex
+ignores clients elsewhere. With `auth.oidc.clientSecretGenerate`, the chart
+writes the generated Secret to `kommander` too, for that client to use.
+
 What this changes on the management cluster:
 
 - The hub's controller adds `auth.oidc.clientID` to `spec.trustedPeers` of
