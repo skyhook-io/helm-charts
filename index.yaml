@@ -5352,6 +5352,39 @@ entries:
       category: monitoring-logging
     apiVersion: v2
     appVersion: 1.20.0
+    created: "2026-12-30T13:35:11.889671397Z"
+    description: Radar Cloud control plane for self-hosted deployments — Go API +
+      React web app + Postgres (bundled eval DB or bring-your-own).
+    digest: 3d720237b4d97aec219af1e1fe5b4d62631e9a34b0aa8e8d0d3ae8d467543414
+    home: https://radarhq.io/docs/cloud/self-hosted
+    icon: https://radarhq.io/radar/icon-512.png
+    keywords:
+    - radar
+    - kubernetes
+    - observability
+    - self-hosted
+    - on-prem
+    maintainers:
+    - email: support@skyhook.io
+      name: Skyhook
+      url: https://radarhq.io
+    name: radar-hub
+    sources:
+    - https://github.com/skyhook-dev/radar-hub
+    type: application
+    urls:
+    - https://github.com/skyhook-io/helm-charts/releases/download/radar-hub-1.20.1-rc.1/radar-hub-1.20.1-rc.1.tgz
+    version: 1.20.1-rc.1
+  - annotations:
+      artifacthub.io/license: Proprietary
+      artifacthub.io/links: |
+        - name: Website
+          url: https://radarhq.io
+        - name: Documentation
+          url: https://radarhq.io/docs/cloud/self-hosted
+      category: monitoring-logging
+    apiVersion: v2
+    appVersion: 1.20.0
     created: "2026-12-30T09:32:06.3413495Z"
     description: Radar Cloud control plane for self-hosted deployments — Go API +
       React web app + Postgres (bundled eval DB or bring-your-own).
@@ -7462,4 +7495,4 @@ entries:
     urls:
     - https://github.com/skyhook-io/helm-charts/releases/download/skyhook-connector-1.3.15/skyhook-connector-1.3.15.tgz
     version: 1.3.15
-generated: "2026-12-30T09:32:06.341773249Z"
+generated: "2026-12-30T13:35:11.890013888Z"
