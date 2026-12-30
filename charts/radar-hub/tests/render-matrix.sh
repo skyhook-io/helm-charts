@@ -561,7 +561,8 @@ check "nkp on hub 1.18.2-other.1 by hand"       refuse "${TOKALL[@]}" "${NKP[@]}
 check "nkp outside token mode on hub 1.18.1"    refuse "${CAJALL[@]}" "${NKP[@]}" --set image.hub.tag=1.18.1
 check "nkp outside token mode on hub latest"    refuse "${CAJALL[@]}" "${NKP[@]}" --set image.hub.tag=latest
 lacks "one CA source with your own caBundle"    'caBundleExistingSecret' "${TOKALL[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true --set "clusterAPIJoin.radar.values.auth.userTokenServer.caBundle=x" --show-only templates/cluster-api-install-radar.yaml
-check "nkp with a fixed Radar namespace"        refuse "${TOKALL[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.namespace=tenant-a
+check "nkp with a fixed Radar namespace"        render "${TOKALL[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.namespace=radar-agent
+check "nkp with both Radar namespace settings"  refuse "${TOKALL[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.namespace=radar-agent --set clusterAPIJoin.radar.namespaceFromCluster=true
 check "nkp with namespaceFromCluster"           render "${TOKALL[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.namespaceFromCluster=true
 check "nkp with a proxy url of your own"        refuse "${TOKALL[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true --set clusterAPIJoin.radar.values.auth.userTokenServer.url=https://p.example
 check "nkp with an empty proxy url"             render "${TOKALL[@]}" "${NKP[@]}" --set clusterAPIJoin.radar.enabled=true --set-string clusterAPIJoin.radar.values.auth.userTokenServer.url=

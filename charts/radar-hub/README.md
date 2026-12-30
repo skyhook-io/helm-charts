@@ -317,7 +317,7 @@ workload cluster. `namespace` defaults to `radar`.
 `clusterAPIJoin.radar.namespaceFromCluster: true` installs Radar in the
 namespace named like the Cluster object's namespace on the management cluster,
 for platforms that keep a cluster's add-ons there. With `platform: nkp` Radar
-always goes there, and the chart refuses both settings. See [NKP](#nkp).
+goes there unless you set `namespace`. See [NKP](#nkp).
 
 **Versions.** `chart.version` is the Radar chart version on every selected
 cluster. It defaults to 1.25.1. Radar 1.25.1 or later joins this way. To
@@ -422,6 +422,9 @@ needs nothing from you.
 
 Changing `clusterAPIJoin.radar.namespace`, `releaseName`, `chart.repoURL` or
 `chart.name` uninstalls Radar and installs it again under the new one.
+After a new `namespace` or `releaseName` the hub lists each cluster as a new
+one, and the old entry, with its history, stays as disconnected until an owner
+removes it.
 
 ### Settings
 
@@ -607,12 +610,20 @@ clusterAPIJoin:
   trustByDefault: true
   radar:
     enabled: true
+    namespace: radar
     releaseName: radar-agent
 ```
 
-Radar is installed on each cluster in the namespace named like its Cluster
-object's namespace, the cluster's workspace namespace on standard NKP. Leave
-`clusterAPIJoin.radar.namespace` unset; the chart refuses it.
+`clusterAPIJoin.radar.namespace` gives Radar its own namespace on each
+cluster. Use one that isn't a workspace or project namespace, and where
+workspace users can't run pods: the hub accepts Radar's account there for
+every cluster. With `auth.oidc.clusterAccess: token` it needs a Radar version
+that has `auth.userTokenServer.caBundleExistingSecretNamespace`.
+
+Without it, Radar goes in the namespace named like the Cluster object's
+namespace, the cluster's workspace namespace on standard NKP. Radar refuses
+changes, shells, port-forwards and Secret reads in the namespace it runs in,
+so nobody can do those in the workspace namespace through the hub.
 
 An account you list yourself in `clusterAPIJoin.serviceAccounts` is accepted
 for every cluster. List one only in a namespace where workspace users can't
@@ -645,9 +656,10 @@ What this changes on the management cluster:
   later); the chart refuses to install on a cluster without it.
 - Radar on each cluster sends people's calls to that cluster's
   kube-oidc-proxy, `https://kube-oidc-proxy.<cluster namespace>.svc:443`, and
-  trusts the CA in the Secret `kube-oidc-proxy-server-tls` there. For a CA of
-  your own, set `caBundle`, `caBundleExistingConfigMap` or
-  `caBundleExistingSecret` under
+  trusts the CA in the Secret `kube-oidc-proxy-server-tls` there. When Radar
+  has its own namespace, it reads that Secret through the Kubernetes API with
+  its own ServiceAccount. For a CA of your own, set `caBundle`,
+  `caBundleExistingConfigMap` or `caBundleExistingSecret` under
   `clusterAPIJoin.radar.values.auth.userTokenServer`.
 
 If a cluster joins but people can't open it with their own sign-in, the
@@ -664,12 +676,12 @@ controller's log names the reason
 
 **Not supported:** a management cluster whose Cluster object is in another
 namespace than its `KommanderCluster`, for example `default` and `kommander`.
-Radar is installed in the Cluster's namespace, where NKP has no
-kube-oidc-proxy. Radar's pod may not start there (`kubectl describe pod`
-shows a `FailedMount` event for `kube-oidc-proxy-server-tls`), or the cluster
-shows on the hub but can't be opened with your own sign-in. The controller
-logs `this cluster's KommanderCluster is in another namespace than its
-Cluster object`.
+Radar looks for kube-oidc-proxy in the Cluster's namespace, where NKP has
+none. Radar's pod may not start (`kubectl describe pod` shows a `FailedMount`
+event for `kube-oidc-proxy-server-tls`, or its log says it can't read that
+Secret), or the cluster shows on the hub but can't be opened with your own
+sign-in. The controller logs `this cluster's KommanderCluster is in another
+namespace than its Cluster object`.
 
 ### What the chart creates
 

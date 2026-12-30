@@ -618,11 +618,12 @@ enrollment:
 #     comes from NKP, the management cluster's included, and the controller
 #     adds auth.oidc.clientID to the trusted peers of NKP's Dex clients in
 #     namespace kommander. Uninstalling leaves those entries in place.
-#   - clusterAPIJoin.radar installs Radar in the Cluster's namespace (the
-#     workspace namespace on standard NKP), and in token mode points it at
-#     NKP's kube-oidc-proxy there.
-# Leave clusterAPIJoin.tokenAudience, clusterAPIJoin.radar.namespace and
-# auth.userTokenServer.url in clusterAPIJoin.radar.values empty with it. Needs radar-hub 1.18.2 or later
+#   - clusterAPIJoin.radar installs Radar in clusterAPIJoin.radar.namespace,
+#     or when that is empty in the Cluster's namespace (the workspace
+#     namespace on standard NKP). In token mode it points Radar at NKP's
+#     kube-oidc-proxy in the Cluster's namespace.
+# Leave clusterAPIJoin.tokenAudience and auth.userTokenServer.url in
+# clusterAPIJoin.radar.values empty with it. Needs radar-hub 1.18.2 or later
 # and clusterAPIJoin.allNamespaces=true.
 platform: ""
 
@@ -821,12 +822,12 @@ clusterAPIJoin:
       # watched namespace with the CA certificate under the key ca.crt.
       caSecret: ""
     # Namespace Radar is installed in on each workload cluster. Created when
-    # missing. Empty = radar. Leave it empty with platform nkp, which installs
-    # Radar in each Cluster's namespace.
+    # missing. Empty = radar, or with platform nkp each Cluster's namespace.
+    # With platform nkp, use one where workspace users can't run pods.
     namespace: ""
     # Install Radar in the namespace named like the Cluster object's
-    # namespace on this cluster, instead of `namespace` above. Leave it off
-    # with platform nkp, which does this already.
+    # namespace on this cluster, instead of `namespace` above. Platform nkp
+    # does this already when `namespace` is empty.
     namespaceFromCluster: false
     # Helm release name of Radar on each workload cluster. Radar's
     # ServiceAccount is named after it.

@@ -56,15 +56,19 @@ toYaml as plain text. The other fields are not templated.
 {{- if include "radar-hub.nkpTokenMode" . }}
 {{- /* NKP: each cluster's kube-oidc-proxy, in the cluster's workspace
        namespace, turns the person's NKP sign-in into their Kubernetes
-       identity. Radar runs in that namespace, next to the proxy's CA. */}}
+       identity. The proxy's CA is a Secret there: Radar mounts it when it
+       runs in that namespace, and reads it through the API from any other. */}}
 {{- $nkpURL = "https://kube-oidc-proxy.{{ .Cluster.metadata.namespace }}.svc:443" }}
 {{- $uts := dict "url" $nkpURL "caBundleExistingSecret" "kube-oidc-proxy-server-tls" "caBundleExistingKey" "ca.crt" }}
+{{- if not (include "radar-hub.installRadarNamespaceFromCluster" .) }}
+{{- $_ := set $uts "caBundleExistingSecretNamespace" "{{ .Cluster.metadata.namespace }}" }}
+{{- end }}
 {{- /* Radar takes one CA source. When clusterAPIJoin.radar.values names its
        own, the defaults' Secret settings go, so the merge below doesn't
        leave two. */}}
 {{- $userUTS := (($ir.values | default dict).auth | default dict).userTokenServer | default dict }}
 {{- if or $userUTS.caBundle $userUTS.caBundleExistingConfigMap $userUTS.caBundleExistingSecret }}
-{{- $uts = omit $uts "caBundleExistingSecret" "caBundleExistingKey" }}
+{{- $uts = omit $uts "caBundleExistingSecret" "caBundleExistingSecretNamespace" "caBundleExistingKey" }}
 {{- end }}
 {{- $_ := set $defaults.auth "userTokenServer" $uts }}
 {{- end }}
