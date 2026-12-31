@@ -44,13 +44,18 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       initContainers:
-        {{- if .Values.postgres.bundled.enabled }}
-        # Bundled Postgres starts alongside this Pod; block migrate until it
-        # accepts connections so the initContainer doesn't crash-loop while the
-        # StatefulSet comes up. Only present in bundled mode — an external DB is
-        # assumed already reachable.
+        {{- $cnpg := include "radar-hub.cnpgEnabled" . }}
+        {{- if or .Values.postgres.bundled.enabled $cnpg }}
+        # A database the chart creates starts alongside this Pod; block migrate
+        # until it accepts connections so the initContainer doesn't crash-loop
+        # while the database comes up. An external DB is assumed already
+        # reachable.
         - name: wait-for-db
+          {{- if $cnpg }}
+          image: {{ (include "radar-hub.cnpgSpec" . | fromYaml).imageName | quote }}
+          {{- else }}
           image: {{ include "radar-hub.bundledPostgresImage" . | quote }}
+          {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true
@@ -64,8 +69,13 @@ spec:
             - sh
             - -c
             - >-
+              {{- if $cnpg }}
+              until pg_isready -h {{ include "radar-hub.cnpgClusterName" . }}-rw -p 5432
+              -U radar_hub;
+              {{- else }}
               until pg_isready -h {{ include "radar-hub.bundledPostgresName" . }} -p 5432
               -U {{ .Values.postgres.bundled.auth.username | quote }};
+              {{- end }}
               do echo "waiting for postgres..."; sleep 2; done
           resources:
             requests: { cpu: 10m, memory: 32Mi }
@@ -212,6 +222,9 @@ spec:
                    disk. An external database's disk isn't known here. */}}
             - name: HUB_TIMELINE_DB_VOLUME_SIZE
               value: {{ include "radar-hub.bundledPostgresDiskSize" . | quote }}
+            {{- else if include "radar-hub.cnpgEnabled" . }}
+            - name: HUB_TIMELINE_DB_VOLUME_SIZE
+              value: {{ (include "radar-hub.cnpgSpec" . | fromYaml).storage.size | quote }}
             {{- end }}
             {{- end }}
             - name: RADAR_HUB_BRAND_NAME

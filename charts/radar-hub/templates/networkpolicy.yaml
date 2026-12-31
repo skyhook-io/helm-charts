@@ -1,5 +1,6 @@
 {{- /*
-Ingress NetworkPolicies for the web, hub and bundled Postgres pods. Opt-in.
+Ingress NetworkPolicies for the web, hub and Postgres pods (the bundled one, or
+the CloudNativePG instances the chart creates). Opt-in.
 The paths between the chart's own pods are allowed here; anything else needs a
 networkPolicy.web.from, hub.from or postgres.from entry. The AI agent sandbox
 has its own policy in agent.yaml.
@@ -28,8 +29,8 @@ Ingress, Gateway, load balancer or local cluster needs to reach them.
 {{- fail (printf "networkPolicy.web.from is empty, so the Radar in this cluster (localCluster) can't reach the web pods and the local cluster never connects. List its pods in networkPolicy.web.from, for example a namespaceSelector for its namespace and a podSelector with app.kubernetes.io/name: radar. %s" $readme) }}
 {{- end }}
 {{- end }}
-{{- if and $pgFrom (not .Values.postgres.bundled.enabled) }}
-{{- fail "networkPolicy.postgres.from applies to the bundled Postgres only, and postgres.bundled.enabled is off. Limit access to an external Postgres where it runs, and remove networkPolicy.postgres.from." }}
+{{- if and $pgFrom (not .Values.postgres.bundled.enabled) (not (include "radar-hub.cnpgEnabled" .)) }}
+{{- fail "networkPolicy.postgres.from applies to a Postgres the chart creates, and both postgres.bundled.enabled and postgres.cnpg.enabled are off. Limit access to an external Postgres where it runs, and remove networkPolicy.postgres.from." }}
 {{- end }}
 {{- /* Istio ambient tunnels traffic between enrolled pods to port 15008
        (HBONE) and sends kubelet health probes from 169.254.7.127 (IPv6:
@@ -136,20 +137,26 @@ spec:
         - port: http
           protocol: TCP
     {{- end }}
-{{- if .Values.postgres.bundled.enabled }}
+{{- $cnpg := include "radar-hub.cnpgEnabled" . }}
+{{- if or .Values.postgres.bundled.enabled $cnpg }}
+{{- $pgPort := ternary "postgresql" "postgres" (eq $cnpg "true") }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "radar-hub.bundledPostgresName" . }}
+  name: {{ if $cnpg }}{{ include "radar-hub.cnpgClusterName" . }}{{ else }}{{ include "radar-hub.bundledPostgresName" . }}{{ end }}
   labels:
     {{- include "radar-hub.labels" . | nindent 4 }}
     app.kubernetes.io/component: postgres
 spec:
   podSelector:
     matchLabels:
+      {{- if $cnpg }}
+      cnpg.io/cluster: {{ include "radar-hub.cnpgClusterName" . }}
+      {{- else }}
       {{- include "radar-hub.selectorLabels" . | nindent 6 }}
       app.kubernetes.io/component: postgres
+      {{- end }}
   policyTypes:
     - Ingress
   ingress:
@@ -170,17 +177,47 @@ spec:
               app: diagnose-turn
         {{- end }}
       ports:
-        - port: postgres
+        - port: {{ $pgPort }}
           protocol: TCP
         {{- if $ambient }}
         - port: 15008
           protocol: TCP
         {{- end }}
+    {{- if $cnpg }}
+    {{- /* The instances replicate from each other. The operator reads each
+           one's status on 8000 and may connect on 5432; its namespace is the
+           user's choice, so it is matched by the label its chart, manifest
+           and NKP's app all give it. */}}
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ include "radar-hub.cnpgClusterName" . }}
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cloudnative-pg
+      ports:
+        - port: postgresql
+          protocol: TCP
+        - port: status
+          protocol: TCP
+        {{- if $ambient }}
+        - port: 15008
+          protocol: TCP
+        {{- end }}
+    {{- if $ambient }}
+    - from:
+        {{- toYaml $probeFrom | nindent 8 }}
+      ports:
+        - port: status
+          protocol: TCP
+    {{- end }}
+    {{- end }}
     {{- with $pgFrom }}
     - from:
         {{- toYaml . | nindent 8 }}
       ports:
-        - port: postgres
+        - port: {{ $pgPort }}
           protocol: TCP
         {{- if $ambient }}
         - port: 15008

@@ -1,0 +1,24 @@
+{{- if include "radar-hub.cnpgEnabled" . }}
+{{- /*
+A Postgres run by the CloudNativePG operator, which must already be in the
+cluster. The operator creates the pods, disks, Services and the "<name>-app"
+Secret the hub connects with (see radar-hub.postgresSecretRef).
+*/}}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "radar-hub.cnpgClusterName" . }}
+  annotations:
+    # Deleting a Cluster deletes its disks. Uninstalling the chart or turning
+    # this off must keep the data, and Helm, Argo CD and Flux's Kustomization
+    # each need their own marker for that. Argo CD has one for a resource that
+    # left the chart and one for deleting the whole Application.
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    kustomize.toolkit.fluxcd.io/prune: disabled
+  labels:
+    {{- include "radar-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  {{- include "radar-hub.cnpgSpec" . | nindent 2 }}
+{{- end }}

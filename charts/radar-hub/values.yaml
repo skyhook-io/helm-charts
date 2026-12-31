@@ -62,14 +62,17 @@ license:
   existingSecret: ""
 
 # ---------------------------------------------------------------------------
-# Postgres — set EXACTLY ONE of `bundled` / `external`
+# Postgres - set EXACTLY ONE of `bundled` / `cnpg` / `external`
 # ---------------------------------------------------------------------------
 #   * bundled  → the chart ships an in-cluster Postgres. EVALUATION ONLY:
 #                single instance, no HA, no backups. Default ON so a bare
 #                `helm install` gives a working eval stack.
+#   * cnpg     → the chart creates a Postgres with standbys that the
+#                CloudNativePG operator runs. For production in the cluster.
+#                The operator must already be installed.
 #   * external → bring your own Postgres (managed SaaS, self-run, or a
-#                CloudNativePG cluster). The production path.
-# The render fails if both resolve, or if neither does.
+#                CloudNativePG cluster you created yourself). For production.
+# The render fails unless exactly one is set.
 postgres:
   bundled:
     # Default ON: a bare install stands up an eval stack. For production, set
@@ -108,6 +111,40 @@ postgres:
         cpu: 1
         memory: 512Mi
 
+  cnpg:
+    # Also set bundled.enabled=false. A hub that already has data in the bundled
+    # database starts empty on the new one: see "Move from the bundled database"
+    # in the README. Uninstalling the chart or turning this off keeps the
+    # database and its data.
+    enabled: false
+    # One primary and the rest standbys. If the primary's node goes down, a
+    # standby takes over. Each instance has its own copy of the data, so 3
+    # instances use 3 disks of storage.size.
+    instances: 3
+    # Empty = ghcr.io/cloudnative-pg/postgresql, Postgres 18. To mirror it, keep
+    # a tag that starts with the version, like 18.7-minimal-trixie: CloudNativePG
+    # reads the version from it. A higher major version (19) stops the database
+    # and upgrades it.
+    image: ""
+    storage:
+      # To grow the disks, raise this and run `helm upgrade`. The storage class
+      # must allow expansion (allowVolumeExpansion: true), and a disk can't
+      # shrink.
+      size: 20Gi
+      storageClass: ""          # cluster default when empty
+    # For each instance.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        cpu: 1
+        memory: 1Gi
+    # Any other field of the CloudNativePG Cluster spec: backup plugins,
+    # affinity, Postgres parameters, and so on. It wins over the settings above.
+    # https://cloudnative-pg.io/docs/current/cloudnative-pg.v1#clusterspec
+    extraSpec: {}
+
   external:
     # Secret holding the connection string (single key). Managed SaaS
     # (RDS / Cloud SQL / Neon), a self-run Postgres, or a CloudNativePG
@@ -120,9 +157,10 @@ postgres:
     # CloudNativePG <cluster>-app Secret.
     secretKey: ""
     # Convenience for CloudNativePG: reads the "<cluster>-app" Secret
-    # (CNPG's generated app Secret) with key "uri". We do NOT deploy
-    # CNPG or its operator — you already operate the Cluster; the chart only
-    # reads its connection Secret. Must be in the SAME namespace as this release.
+    # (CNPG's generated app Secret) with key "uri". For a Cluster you created
+    # yourself: the chart only reads its connection Secret. To have the chart
+    # create one, use postgres.cnpg instead. Must be in the SAME namespace as
+    # this release.
     cnpgCluster: ""
 
 # ---------------------------------------------------------------------------
@@ -1333,8 +1371,9 @@ networkPolicy:
     # Ingress or route you point at the hub Service yourself.
     from: []
   postgres:
-    # Who else may connect to the bundled Postgres, besides the hub and the
-    # AI agent's Jobs. For example, a backup job. Bundled Postgres only.
+    # Who else may connect to the database, besides the hub and the AI agent's
+    # Jobs. For example, a backup job. Only for a database the chart creates
+    # (postgres.bundled or postgres.cnpg).
     from: []
 
 # ---------------------------------------------------------------------------

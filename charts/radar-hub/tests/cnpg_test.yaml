@@ -1,0 +1,162 @@
+# A Postgres the chart creates through the CloudNativePG operator.
+suite: CloudNativePG database
+templates:
+  - templates/postgres-cnpg.yaml
+  - templates/postgres-bundled.yaml
+  - templates/deployment-hub.yaml
+  - templates/networkpolicy.yaml
+  - templates/agent.yaml
+  - templates/secret.yaml
+release:
+  name: r
+  namespace: ns
+capabilities:
+  apiVersions:
+    - postgresql.cnpg.io/v1/Cluster
+values:
+  - values/required-base.yaml
+set:
+  postgres.bundled.enabled: false
+  postgres.cnpg.enabled: true
+tests:
+  - it: creates a cluster of 3 on Postgres 18 and nothing of the bundled one
+    template: templates/postgres-cnpg.yaml
+    asserts:
+      - equal: {path: metadata.name, value: r-radar-hub-db}
+      - equal: {path: spec.instances, value: 3}
+      # The major version must stay 18: a higher one here makes a normal
+      # upgrade stop every customer's database and run pg_upgrade.
+      - matchRegex: {path: spec.imageName, pattern: "^ghcr.io/cloudnative-pg/postgresql:18\\.[0-9]+-"}
+      - equal: {path: spec.storage, value: {size: 20Gi}}
+      - notExists: {path: spec.enablePDB}
+      - hasDocuments: {count: 0}
+        template: templates/postgres-bundled.yaml
+
+  - it: compares letters of every language, as the bundled database does
+    template: templates/postgres-cnpg.yaml
+    asserts:
+      - equal: {path: spec.bootstrap, value: {initdb: {database: radar_hub, owner: radar_hub, encoding: UTF8, localeProvider: builtin, builtinLocale: C.UTF-8}}}
+
+  - it: stays when the chart is uninstalled or stops including it
+    template: templates/postgres-cnpg.yaml
+    asserts:
+      - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
+      - equal: {path: 'metadata.annotations["argocd.argoproj.io/sync-options"]', value: "Prune=false,Delete=false"}
+      - equal: {path: 'metadata.annotations["kustomize.toolkit.fluxcd.io/prune"]', value: disabled}
+
+  - it: connects the hub and its migrations with the Secret the operator creates
+    template: templates/deployment-hub.yaml
+    asserts:
+      - equal: {path: "spec.template.spec.initContainers[0].name", value: wait-for-db}
+      - matchRegex: {path: "spec.template.spec.initContainers[0].image", pattern: "cloudnative-pg/postgresql:18"}
+      - matchRegex: {path: "spec.template.spec.initContainers[0].command[2]", pattern: "pg_isready -h r-radar-hub-db-rw -p 5432"}
+      - equal: {path: "spec.template.spec.initContainers[1].env[0].valueFrom.secretKeyRef", value: {name: r-radar-hub-db-app, key: uri}}
+      - contains: {path: "spec.template.spec.containers[0].env", content: {name: HUB_DB_DSN, valueFrom: {secretKeyRef: {name: r-radar-hub-db-app, key: uri}}}}
+
+  - it: keeps the name within the 50 characters the operator allows
+    template: templates/postgres-cnpg.yaml
+    set: {fullnameOverride: a-name-that-is-much-longer-than-what-cloudnativepg-can-take}
+    asserts:
+      - matchRegex: {path: metadata.name, pattern: "^.{1,47}-db$"}
+
+  - it: lets one instance's node be drained
+    template: templates/postgres-cnpg.yaml
+    set: {postgres.cnpg.instances: 1}
+    asserts:
+      - equal: {path: spec.enablePDB, value: false}
+
+  - it: sizes the timeline by the final disk size
+    template: templates/deployment-hub.yaml
+    set:
+      hub.timelineRetentionDays: 7
+      postgres.cnpg.extraSpec: {storage: {size: 80Gi}}
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].env", content: {name: HUB_TIMELINE_DB_VOLUME_SIZE, value: 80Gi}}
+
+  - it: limits the log kept for a dead standby to a tenth of the disk
+    template: templates/postgres-cnpg.yaml
+    set: {postgres.cnpg.storage.size: 120Gi}
+    asserts:
+      - equal: {path: spec.postgresql.parameters.max_slot_wal_keep_size, value: 12288MB}
+
+  - it: takes that limit from the log's own disk when there is one
+    template: templates/postgres-cnpg.yaml
+    set: {postgres.cnpg.storage.size: 500Gi, postgres.cnpg.extraSpec: {walStorage: {size: 20Gi}}}
+    asserts:
+      - equal: {path: spec.postgresql.parameters.max_slot_wal_keep_size, value: 2048MB}
+
+  - it: leaves that limit out for a size it can't read
+    template: templates/postgres-cnpg.yaml
+    set: {postgres.cnpg.storage.size: "128849018880"}
+    asserts:
+      - notExists: {path: spec.postgresql}
+
+  - it: lets extraSpec win, next to the chart's own settings
+    template: templates/postgres-cnpg.yaml
+    set:
+      imagePullSecrets: [{name: regcred}]
+      postgres.cnpg.storage.storageClass: fast
+      postgres.cnpg.extraSpec:
+        instances: 2
+        postgresql: {parameters: {max_connections: "200", max_slot_wal_keep_size: 1GB}}
+    asserts:
+      - equal: {path: spec.instances, value: 2}
+      - equal: {path: spec.postgresql.parameters, value: {max_connections: "200", max_slot_wal_keep_size: 1GB}}
+      - equal: {path: spec.storage, value: {size: 20Gi, storageClass: fast}}
+      - equal: {path: spec.imagePullSecrets, value: [{name: regcred}]}
+
+  - it: restores from a backup instead of creating an empty database
+    template: templates/postgres-cnpg.yaml
+    set: {postgres.cnpg.extraSpec: {bootstrap: {recovery: {source: old}}}}
+    asserts:
+      - equal: {path: spec.bootstrap, value: {recovery: {source: old, database: radar_hub, owner: radar_hub}}}
+
+  - it: refuses another bootstrap, which the hub can't connect to
+    template: templates/secret.yaml
+    set: {postgres.cnpg.extraSpec: {bootstrap: {initdb: {database: x, owner: y}}}}
+    asserts:
+      - failedTemplate: {errorPattern: "can only be a recovery"}
+
+  - it: refuses a recovery with its own Secret
+    template: templates/secret.yaml
+    set: {postgres.cnpg.extraSpec: {bootstrap: {recovery: {source: old, secret: {name: s}}}}}
+    asserts:
+      - failedTemplate: {errorPattern: "recovery.secret is not supported"}
+
+  - it: refuses two databases
+    template: templates/secret.yaml
+    set: {postgres.bundled.enabled: true}
+    asserts:
+      - failedTemplate: {errorPattern: "the hub uses one database"}
+
+  - it: refuses a new database next to an external one
+    template: templates/secret.yaml
+    set: {postgres.external.cnpgCluster: mine}
+    asserts:
+      - failedTemplate: {errorPattern: "Use one of them"}
+
+  - it: tells how to give the AI agent its connection
+    template: templates/secret.yaml
+    set: {hub.agent.enabled: true, hub.agent.provider: anthropic, hub.agent.credentials.apiKey: k}
+    asserts:
+      - failedTemplate: {errorPattern: "fqdn-uri in the Secret r-radar-hub-db-app"}
+
+  - it: lets in the hub, the instances, the operator and what the user lists
+    template: templates/networkpolicy.yaml
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.postgres.from: [{podSelector: {matchLabels: {app: backup}}}]
+    documentSelector: {path: metadata.name, value: r-radar-hub-db}
+    asserts:
+      - equal: {path: spec.podSelector.matchLabels, value: {cnpg.io/cluster: r-radar-hub-db}}
+      - equal:
+          path: spec.ingress[1]
+          value:
+            from:
+              - podSelector: {matchLabels: {cnpg.io/cluster: r-radar-hub-db}}
+              - namespaceSelector: {}
+                podSelector: {matchLabels: {app.kubernetes.io/name: cloudnative-pg}}
+            ports:
+              - {port: postgresql, protocol: TCP}
+              - {port: status, protocol: TCP}
+      - equal: {path: "spec.ingress[2].from", value: [{podSelector: {matchLabels: {app: backup}}}]}
