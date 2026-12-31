@@ -154,6 +154,13 @@ spec:
             matchLabels:
               {{- include "radar-hub.selectorLabels" . | nindent 14 }}
               app.kubernetes.io/component: postgres
+        {{- else if include "radar-hub.cnpgEnabled" . }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ include "radar-hub.cnpgClusterName" . }}
         {{- end }}
       ports:
         - { protocol: TCP, port: 15008 }

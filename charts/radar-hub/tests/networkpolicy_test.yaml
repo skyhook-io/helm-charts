@@ -451,7 +451,7 @@ tests:
       postgres.external.existingSecret: db
     asserts:
       - failedTemplate:
-          errorPattern: "networkPolicy.postgres.from applies to the bundled Postgres only"
+          errorPattern: "networkPolicy.postgres.from applies to a Postgres the chart creates"
 
   - it: refuses an unknown postgres peer field
     set:

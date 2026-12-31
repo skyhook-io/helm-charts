@@ -1,7 +1,7 @@
 # Radar Hub Helm Chart
 
 Self-hosted Radar Cloud control plane — Go API, React web app, and Postgres
-(bundled evaluation database, or bring your own).
+(bundled evaluation database, a CloudNativePG cluster, or bring your own).
 
 > **Maintainers**: this directory is the canonical source for the `radar-hub`
 > chart. Edit it here. The release job in
@@ -817,6 +817,289 @@ Both are generated once and reused on every `helm upgrade`. A new cookie passwor
 
 Argo CD and `helm template` render the chart without reading the cluster, so the chart can't see the value it generated before and makes a new one on every sync. There, set the values yourself or keep them in a Secret you manage.
 
+## Database
+
+The hub keeps everything in Postgres. Pick one:
+
+| | Set | Use it for |
+|---|---|---|
+| Bundled | nothing, it is the default | trying the hub out: one pod, no standby |
+| CloudNativePG | `postgres.cnpg.enabled` | production inside the cluster: standbys that take over when a node goes down |
+| Your own | `postgres.external` | production on a managed database (RDS, Cloud SQL, Neon) or a Postgres you already run |
+
+None of them backs up your data by itself. See
+[Back up and restore](#back-up-and-restore) for CloudNativePG.
+
+### CloudNativePG
+
+The [CloudNativePG operator](https://cloudnative-pg.io/docs/current/installation_upgrade)
+must already be in the cluster. The chart doesn't install it, because a cluster
+can have only one. Then:
+
+```yaml
+postgres:
+  bundled:
+    enabled: false
+  cnpg:
+    enabled: true
+    instances: 3
+    storage:
+      size: 50Gi
+```
+
+This creates a CloudNativePG cluster named `<fullname>-db`, for example
+`radar-hub-db`. To see it:
+
+```sh
+kubectl -n <namespace> get clusters.postgresql.cnpg.io
+```
+
+If you already created a CloudNativePG cluster yourself, set
+`postgres.external.cnpgCluster` to its name instead.
+
+- **Nodes and disk.** Each instance has its own full copy of the data, so 3
+  instances of 50Gi use 150Gi. Have at least as many nodes as instances.
+  Kubernetes then puts each on its own node when there is room.
+- **When a node goes down**, a standby takes over and the hub reconnects by
+  itself, usually within a minute. Run the CloudNativePG operator with two
+  replicas (`replicaCount: 2` in its chart). With one, a node that takes both the
+  operator and the primary down stops the hub for 5 to 10 minutes. Changes saved in the last moment before a crash can be lost. To rule
+  that out, at the cost of slower writes, make every write wait for a standby:
+
+  ```yaml
+  postgres:
+    cnpg:
+      extraSpec:
+        postgresql:
+          synchronous:
+            method: any
+            number: 1
+  ```
+
+- **Growing the disks.** Raise `postgres.cnpg.storage.size` and run
+  `helm upgrade`. You need a storage class with `allowVolumeExpansion: true`,
+  otherwise the chart refuses the upgrade. Argo CD can't make that check, so look
+  yourself first with `kubectl get storageclass`: if the disks stay small, the
+  hub's history can fill them. A disk can't shrink.
+- **A standby that was down for long** may never catch up, because the primary
+  keeps only so much of its log for it: a tenth of the disk, or 512MB if that is
+  more. The cluster still shows that standby as ready. After a long outage, check
+  that every standby is listed as `streaming`:
+
+  ```sh
+  kubectl -n <namespace> get clusters.postgresql.cnpg.io    # shows the primary
+  kubectl -n <namespace> exec <primary> -c postgres -- \
+    psql -c 'select application_name, state from pg_stat_replication'
+  ```
+
+  If one is missing, delete its disk and pod, and CloudNativePG makes a new one:
+
+  ```sh
+  kubectl -n <namespace> delete pvc/<standby> pod/<standby>
+  ```
+
+- **Postgres versions.** The chart sets the version, so upgrading the operator
+  doesn't change it. Moving to a new major version is your choice: back up, then
+  set `postgres.cnpg.image` to an image of that version. The hub is down while
+  the database upgrades. If you back up as shown
+  [below](#back-up-and-restore), give the plugin a new `serverName` in the same
+  upgrade, and take a new backup after it.
+- **Anything else** in the
+  [Cluster spec](https://cloudnative-pg.io/docs/current/cloudnative-pg.v1#clusterspec),
+  such as affinity or Postgres parameters, goes in `postgres.cnpg.extraSpec`.
+
+Uninstalling the chart, or turning `postgres.cnpg` off, keeps the database
+running with its data, and installing again under the same release name uses it.
+This holds for Helm, Argo CD and Flux. Deleting the namespace deletes the
+database. To delete only the database and all its data:
+
+```sh
+kubectl -n <namespace> delete clusters.postgresql.cnpg.io <fullname>-db
+```
+
+### Move from the bundled database
+
+Turning `postgres.cnpg` on starts an empty database, so copy the data over. The
+hub is down while you do it. The commands assume the release and its namespace
+are both `radar-hub`.
+
+1. Stop the hub and save its data to a file:
+
+   ```sh
+   kubectl -n radar-hub scale deploy/radar-hub-hub --replicas=0
+   kubectl -n radar-hub wait pod -l app.kubernetes.io/component=hub --for=delete
+   kubectl -n radar-hub exec radar-hub-postgres-0 -- \
+     pg_dump -U radar_hub -Fc radar_hub > radar-hub.dump
+   ```
+
+2. Create the new database, with the hub still stopped. Set these in your values
+   and run `helm upgrade`:
+
+   ```yaml
+   hub:
+     replicas: 0
+   postgres:
+     bundled:
+       enabled: false
+     cnpg:
+       enabled: true
+   ```
+
+3. When the database is ready, load the file into it:
+
+   ```sh
+   kubectl -n radar-hub wait clusters.postgresql.cnpg.io/radar-hub-db \
+     --for=condition=Ready --timeout=10m
+   primary=$(kubectl -n radar-hub get pod -o name \
+     -l cnpg.io/cluster=radar-hub-db,cnpg.io/instanceRole=primary)
+   kubectl -n radar-hub exec -i "$primary" -c postgres -- \
+     pg_restore -d radar_hub --no-owner --role=radar_hub --exit-on-error < radar-hub.dump
+   ```
+
+4. Set `hub.replicas` back to `1` and run `helm upgrade` again. Sign in and check
+   your clusters.
+
+The old disk (`data-radar-hub-postgres-0`) still has the data until you delete
+it. To go back, swap the two `enabled` settings and run `helm upgrade`. Changes
+made after the move stay behind.
+
+With Argo CD or Flux, change the values in Git and sync three times instead:
+
+1. Set only `hub.replicas: 0`. When the hub is gone, run the `pg_dump` command.
+2. Turn `postgres.bundled` off and `postgres.cnpg` on, and do step 3.
+3. Set `hub.replicas` back to `1`.
+
+### Back up and restore
+
+CloudNativePG backs up through plugins you choose. This example uses its
+[Barman Cloud plugin](https://cloudnative-pg.io/plugin-barman-cloud/docs/installation/),
+which needs cert-manager, and an S3 bucket. Create the bucket's settings, with
+the credentials in a Secret:
+
+```yaml
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: radar-hub-backup
+  namespace: radar-hub
+spec:
+  retentionPolicy: 30d
+  configuration:
+    destinationPath: s3://<bucket>/radar-hub
+    s3Credentials:
+      accessKeyId: {name: radar-hub-backup, key: ACCESS_KEY_ID}
+      secretAccessKey: {name: radar-hub-backup, key: SECRET_ACCESS_KEY}
+```
+
+Turn it on in the chart's values:
+
+```yaml
+postgres:
+  cnpg:
+    extraSpec:
+      plugins:
+        - name: barman-cloud.cloudnative-pg.io
+          isWALArchiver: true
+          parameters:
+            barmanObjectName: radar-hub-backup
+```
+
+And back up every night. Create this again after a restore:
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: radar-hub-db
+  namespace: radar-hub
+spec:
+  schedule: "0 0 2 * * *"
+  immediate: true
+  cluster:
+    name: radar-hub-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+```
+
+Watch the backups. If they stop working, Postgres keeps its log until they work
+again, and that can fill the disk:
+
+```sh
+kubectl -n radar-hub get backups.postgresql.cnpg.io
+```
+
+Also keep a copy of these Secrets outside the cluster. A backup of the database
+doesn't have them, and without the integrations key the hub can't read the
+integrations saved in it:
+
+- `<fullname>-config`, which holds what the chart generated or you set in values
+- `<fullname>-oidc-client`, if you use `auth.oidc.clientSecretGenerate`
+- `<fullname>-web-tls`, if you use `web.tls.selfSigned`: your clusters trust that
+  certificate
+- any Secret you named in an `existingSecret` value
+
+These steps are for a hub you installed with `helm`. A restore always creates a
+new database, so do it in a new namespace. The old database, if you still have
+it, stays as it is until you have checked the restored one.
+
+1. In the new namespace, create the Secrets you kept, and the `ObjectStore` and
+   its Secret from above.
+2. Helm refuses a Secret that belongs to a release in another namespace. Change
+   that on each of the `<fullname>-` Secrets:
+
+   ```sh
+   kubectl -n <new-namespace> annotate secret <fullname>-config --overwrite \
+     meta.helm.sh/release-namespace=<new-namespace>
+   ```
+
+3. Install the chart there under the same release name, with your values and the
+   ones below. If the old hub is still installed, turn off `ingress.enabled`,
+   `clusterAPIJoin.enabled` and `clusterAPIJoin.radar.enabled` for now, because
+   only one hub can have the address and the cluster-wide permissions.
+4. Check the data, for example with `kubectl port-forward` and the break-glass
+   admin.
+5. Uninstall the old hub, which keeps its database. Then turn the settings from
+   step 3 back on and run `helm upgrade` on the new one. Keep the values below for
+   good, or the new database writes its backups over the old one's.
+
+These values make the backup the source of the new database. `serverName` names
+the folder in the bucket. The restored database must write its own backups to a
+new one:
+
+```yaml
+postgres:
+  cnpg:
+    extraSpec:
+      bootstrap:
+        recovery:
+          source: backup
+      externalClusters:
+        - name: backup
+          plugin:
+            name: barman-cloud.cloudnative-pg.io
+            parameters:
+              barmanObjectName: radar-hub-backup
+              serverName: radar-hub-db
+      plugins:
+        - name: barman-cloud.cloudnative-pg.io
+          isWALArchiver: true
+          parameters:
+            barmanObjectName: radar-hub-backup
+            serverName: radar-hub-db-restored
+```
+
+This brings back everything up to the last change that was backed up. To undo a
+mistake, such as deleted data, stop just before it. Use a time after a completed
+backup:
+
+```yaml
+        recovery:
+          source: backup
+          recoveryTarget:
+            targetTime: "2026-01-31 14:05:00+00"
+```
+
 ## Bundled Postgres version
 
 A new install runs Postgres 18. An existing database stays on the major version
@@ -933,13 +1216,14 @@ Requires a Hub release that reads `RADAR_HUB_BRAND_LOGO_FILE`; an older hub igno
 ## Limiting who can connect
 
 `networkPolicy.enabled=true` creates NetworkPolicies that limit who can connect
-to the web pods, the hub pods and the bundled Postgres:
+to the web pods, the hub pods and the database, if the chart created it:
 
 | Pods | Who can connect |
 |---|---|
 | web | the entries in `networkPolicy.web.from` |
 | hub | the web pods, the AI agent's Jobs (with `hub.agent.enabled`), and the entries in `networkPolicy.hub.from` |
 | bundled Postgres | the hub pods (including the migrations), the AI agent's Jobs, and the entries in `networkPolicy.postgres.from` |
+| CloudNativePG instances | the same as the bundled Postgres, plus each other and the CloudNativePG operator's pods (`app.kubernetes.io/name: cloudnative-pg`, its default label) |
 
 Everyone reaches the hub through the web pods: browsers, Radar agents in other
 clusters, and MCP clients. List what sits in front of the web Service, for
@@ -1008,7 +1292,7 @@ Also check:
   expose yourself (`service.hub.type` other than `ClusterIP`). List its source
   in `hub.from`: the ingress controller or Gateway pods, or the clients'
   addresses.
-- **Something else that needs the bundled Postgres**, such as a backup job.
+- **Something else that needs the database**, such as a backup job.
   List it in `postgres.from`.
 - **Istio ambient mode.** If the hub's namespace is in the ambient mesh, set
   `networkPolicy.istioAmbient=true`. Without it, health checks fail and the web
@@ -1051,8 +1335,8 @@ Plan about 1.5 GB for every million events. A cluster often has tens of
 thousands of events a day, and a busy one can have over a million.
 
 With the bundled database, the timeline uses up to 70% of the disk. If it gets
-there before the days are up, the oldest events are deleted first. With your own
-database, only the number of days limits it, so watch its free space.
+there before the days are up, the oldest events are deleted first. The same goes
+for `postgres.cnpg`, with the disk of one instance. With your own database, only the number of days limits it, so watch its free space.
 
 ## Grow the bundled database disk
 
@@ -1126,6 +1410,18 @@ at render time, so the chart refuses to derive a DSN that would not match the
 database. On an existing install that already generated a password, pass that
 same value back in from the `<fullname>-postgres` Secret (key `password`);
 changing it does not rotate the password inside the database.
+
+With `postgres.cnpg`, install with the agent off first. CloudNativePG then
+creates the connection the agent needs, and you pass it on:
+
+```bash
+helm upgrade radar-hub skyhook/radar-hub --reuse-values \
+  --set hub.agent.enabled=true \
+  --set hub.agent.provider=anthropic \
+  --set hub.agent.credentials.apiKey=sk-ant-… \
+  --set hub.agent.credentials.podDSN="$(kubectl -n <namespace> get secret \
+    <fullname>-db-app -o jsonpath='{.data.fqdn-uri}' | base64 -d)"
+```
 
 With an external database, set `credentials.podDSN` instead
 (`--set hub.agent.credentials.podDSN='postgres://…'`). It is the DSN the

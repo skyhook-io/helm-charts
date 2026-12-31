@@ -183,19 +183,113 @@ another, so an existing database stays on its own unless the user moved it.
 {{- end }}
 
 {{/*
+"true" when the chart creates a CloudNativePG Cluster. The block is absent after
+`helm upgrade --reuse-values` from an older chart, which counts as off.
+*/}}
+{{- define "radar-hub.cnpgEnabled" -}}
+{{- if dig "cnpg" "enabled" false .Values.postgres -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
+Name of the Cluster the chart creates. CloudNativePG allows 50 characters.
+*/}}
+{{- define "radar-hub.cnpgClusterName" -}}
+{{- printf "%s-db" (include "radar-hub.fullname" . | trunc 47 | trimSuffix "-") }}
+{{- end }}
+
+{{/*
+10% of a disk size, in the MB Postgres settings use. Empty when the size isn't a
+plain Kubernetes quantity of Mi or more.
+*/}}
+{{- define "radar-hub.tenthOfDiskMB" -}}
+{{- $factor := get (dict "Mi" 1.0 "Gi" 1024.0 "Ti" 1048576.0 "M" 0.953674 "G" 953.674316 "T" 953674.316406) (regexFind "[A-Za-z]+$" (toString .)) -}}
+{{- $number := regexFind "^[0-9]+(\\.[0-9]+)?" (toString .) -}}
+{{- if and $factor $number -}}
+{{- mulf (float64 $number) $factor 0.1 | floor | int64 -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+The whole spec of the Cluster, as YAML. Everything that needs one of its fields
+reads it from here, so postgres.cnpg.extraSpec counts everywhere.
+*/}}
+{{- define "radar-hub.cnpgSpec" -}}
+{{- $cnpg := .Values.postgres.cnpg -}}
+{{- $extra := deepCopy ($cnpg.extraSpec | default dict) -}}
+{{- /* The defaults repeat values.yaml for `helm upgrade --reuse-values` from an
+       older chart, which has none of them. */ -}}
+{{- $storage := dict "size" (dig "storage" "size" "20Gi" $cnpg) -}}
+{{- with dig "storage" "storageClass" "" $cnpg -}}
+{{- $_ := set $storage "storageClass" . -}}
+{{- end -}}
+{{- /* The major version is pinned here and must stay 18. CloudNativePG's own
+       default moves to the next major with the operator, and a higher major in
+       this line would make a normal `helm upgrade` stop the database and run
+       pg_upgrade on it. */ -}}
+{{- $spec := dict
+      "instances" ($cnpg.instances | default 3)
+      "imageName" ($cnpg.image | default "ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie")
+      "storage" $storage -}}
+{{- with .Values.imagePullSecrets -}}
+{{- $_ := set $spec "imagePullSecrets" . -}}
+{{- end -}}
+{{- with $cnpg.resources -}}
+{{- $_ := set $spec "resources" . -}}
+{{- end -}}
+{{- $owner := dict "database" "radar_hub" "owner" "radar_hub" -}}
+{{- with $extra.bootstrap -}}
+{{- /* CloudNativePG accepts one bootstrap method, and makes the Secret the hub
+       reads only for a database and owner it knows and a password it chose. */ -}}
+{{- if or (ne (len .) 1) (not .recovery) -}}
+{{- fail "postgres.cnpg.extraSpec.bootstrap can only be a recovery, to restore from a backup. Without it the chart creates an empty database." -}}
+{{- end -}}
+{{- if .recovery.secret -}}
+{{- fail "postgres.cnpg.extraSpec.bootstrap.recovery.secret is not supported: CloudNativePG would not create the Secret the hub reads its connection from. Remove it, and CloudNativePG generates the password." -}}
+{{- end -}}
+{{- $_ := set $extra "bootstrap" (dict "recovery" (merge (deepCopy .recovery) $owner)) -}}
+{{- else -}}
+{{- /* CloudNativePG's default locale is C, where lower() and ILIKE only work on
+       English letters. It can't be changed once the database exists. */ -}}
+{{- $_ := set $spec "bootstrap" (dict "initdb" (merge (dict "encoding" "UTF8" "localeProvider" "builtin" "builtinLocale" "C.UTF-8") $owner)) -}}
+{{- end -}}
+{{- $spec = mergeOverwrite $spec $extra -}}
+{{- if and (eq (int $spec.instances) 1) (not (hasKey $spec "enablePDB")) -}}
+{{- /* With one instance there is nothing to fail over to, and the operator's
+       PodDisruptionBudget would block draining its node. */ -}}
+{{- $_ := set $spec "enablePDB" false -}}
+{{- end -}}
+{{- /* Postgres keeps write-ahead log for a standby that is down, without limit
+       by default, until the primary's disk is full. A standby past the limit still
+       counts as ready. Don't fix that with a `streaming` readiness probe: when the
+       primary dies while the operator is away, no standby is ready, and
+       CloudNativePG then never promotes one. */ -}}
+{{- with include "radar-hub.tenthOfDiskMB" (dig "walStorage" "size" $spec.storage.size $spec) -}}
+{{- $limit := dict "postgresql" (dict "parameters" (dict "max_slot_wal_keep_size" (printf "%sMB" .))) -}}
+{{- $spec = merge $spec $limit -}}
+{{- end -}}
+{{- toYaml $spec -}}
+{{- end }}
+
+{{/*
 Postgres DSN source resolution. Returns the secretName + key the hub
 Deployment (main container + migrate initContainer) pulls HUB_DB_DSN from.
 Kept in one place so both stay in sync.
 
 Resolution (exactly one is valid — enforced by the guard in secret.yaml):
   1. bundled.enabled           → chart-managed bundled Secret, key "dsn"
-  2. external.existingSecret   → that Secret, key = external.secretKey | "dsn"
-  3. external.cnpgCluster      → "<cluster>-app" (CNPG default), key = external.secretKey | "uri"
+  2. cnpg.enabled              → "<cluster>-app", which CloudNativePG creates, key "uri"
+  3. external.existingSecret   → that Secret, key = external.secretKey | "dsn"
+  4. external.cnpgCluster      → "<cluster>-app" (CNPG default), key = external.secretKey | "uri"
 */}}
 {{- define "radar-hub.postgresSecretRef" -}}
 {{- if .Values.postgres.bundled.enabled -}}
 name: {{ include "radar-hub.bundledPostgresName" . | quote }}
 key: dsn
+{{- else if include "radar-hub.cnpgEnabled" . -}}
+name: {{ printf "%s-app" (include "radar-hub.cnpgClusterName" .) | quote }}
+key: uri
 {{- else if .Values.postgres.external.existingSecret -}}
 name: {{ .Values.postgres.external.existingSecret | quote }}
 key: {{ .Values.postgres.external.secretKey | default "dsn" | quote }}

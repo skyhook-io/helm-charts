@@ -35,6 +35,13 @@ check() { # check <description> <expect: render|refuse> <extra args...>
   fi
 }
 
+echo "CloudNativePG database"
+CNPG=(--set postgres.bundled.enabled=false --set postgres.cnpg.enabled=true)
+check "operator installed"                      render "${CNPG[@]}" --api-versions postgresql.cnpg.io/v1/Cluster
+check "rendered without a cluster"              render "${CNPG[@]}"
+check "both databases"                          refuse --set postgres.cnpg.enabled=true
+check "no values block (--reuse-values)"        render --set postgres.cnpg=null
+
 echo "values files have no duplicate keys"
 for f in values.yaml tests/values/*.yaml ci/*.yaml; do
   if out=$(python3 tests/check-duplicate-keys.py "$f" 2>&1); then printf '  ok    %-46s %s\n' "$f" "no duplicates"

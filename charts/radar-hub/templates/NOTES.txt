@@ -82,7 +82,7 @@ Postgres source:
   BUNDLED (evaluation only) — in-cluster StatefulSet "{{ include "radar-hub.bundledPostgresName" . }}"
   WARNING: single instance, no HA, no backups; in-cluster traffic is unencrypted (sslmode=disable).
     For production set postgres.bundled.enabled=false and use postgres.external.existingSecret
-    (managed Postgres or a CloudNativePG cluster).
+    (managed Postgres), or postgres.cnpg.enabled if this cluster runs the CloudNativePG operator.
   {{- $disk := include "radar-hub.bundledPostgresDiskSize" . }}
   {{- if ne $disk .Values.postgres.bundled.persistence.size }}
   WARNING: the database disk is {{ $disk }}, but postgres.bundled.persistence.size is {{ .Values.postgres.bundled.persistence.size }}. An older
@@ -104,6 +104,19 @@ Postgres source:
     render would mint a new password and desync from the DB. Set postgres.bundled.auth.password
     explicitly if you manage this release declaratively.
   {{- end }}
+{{- else if include "radar-hub.cnpgEnabled" . }}
+  {{- $spec := include "radar-hub.cnpgSpec" . | fromYaml }}
+  CloudNativePG cluster "{{ include "radar-hub.cnpgClusterName" . }}", created by this chart: {{ $spec.instances }} instance{{ if ne (int $spec.instances) 1 }}s{{ end }}, {{ $spec.storage.size }} disk each.
+    kubectl -n {{ .Release.Namespace }} get clusters.postgresql.cnpg.io {{ include "radar-hub.cnpgClusterName" . }}
+  {{- if eq (int $spec.instances) 1 }}
+  WARNING: with one instance the hub is down while the database's node is down.
+  {{- end }}
+  {{- if or $spec.backup $spec.plugins }}
+  Check that a backup has completed: kubectl -n {{ .Release.Namespace }} get backups.postgresql.cnpg.io
+  {{- else }}
+  WARNING: no backups are set up. See "Back up and restore" in the chart README.
+  {{- end }}
+  Uninstalling the hub keeps this database running, with its data.
 {{- else if .Values.postgres.external.existingSecret }}
   external Secret "{{ .Values.postgres.external.existingSecret }}" (key: {{ .Values.postgres.external.secretKey | default "dsn" }})
 {{- else if .Values.postgres.external.cnpgCluster }}

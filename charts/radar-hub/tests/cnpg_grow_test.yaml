@@ -1,0 +1,32 @@
+# Growing the disks of a running CloudNativePG database.
+suite: CloudNativePG disk growth
+templates:
+  - templates/secret.yaml
+release:
+  name: r
+  namespace: ns
+capabilities:
+  apiVersions:
+    - postgresql.cnpg.io/v1/Cluster
+values:
+  - values/required-base.yaml
+set:
+  postgres.bundled.enabled: false
+  postgres.cnpg.enabled: true
+kubernetesProvider:
+  scheme:
+    "postgresql.cnpg.io/v1/Cluster": {gvr: {group: postgresql.cnpg.io, version: v1, resource: clusters}, namespaced: true}
+    "v1/PersistentVolumeClaim": {gvr: {version: v1, resource: persistentvolumeclaims}, namespaced: true}
+    "storage.k8s.io/v1/StorageClass": {gvr: {group: storage.k8s.io, version: v1, resource: storageclasses}, namespaced: false}
+  objects:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, metadata: {name: r-radar-hub-db, namespace: ns}, spec: {storage: {size: 20Gi}}}
+    - {apiVersion: v1, kind: PersistentVolumeClaim, metadata: {name: r-radar-hub-db-1, namespace: ns, labels: {cnpg.io/cluster: r-radar-hub-db}}, spec: {storageClassName: fixed}}
+    - {apiVersion: storage.k8s.io/v1, kind: StorageClass, metadata: {name: fixed}, provisioner: x}
+tests:
+  - it: refuses on storage that can't expand
+    set: {postgres.cnpg.storage.size: 50Gi}
+    asserts:
+      - failedTemplate: {errorPattern: "can't change from 20Gi to 50Gi: their storage class fixed"}
+  - it: upgrades when the size stays
+    asserts:
+      - notFailedTemplate: {}
